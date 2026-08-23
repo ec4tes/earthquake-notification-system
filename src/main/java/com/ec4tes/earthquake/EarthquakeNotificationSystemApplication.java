@@ -1,4 +1,4 @@
-package com.ec4tes.earthquakenotificationsystem;
+package com.ec4tes.earthquake;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;

@@ -1,4 +1,4 @@
-package com.ec4tes.earthquakenotificationsystem;
+package com.ec4tes.earthquake;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
