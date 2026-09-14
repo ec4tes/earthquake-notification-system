@@ -1,0 +1,18 @@
+app:
+  afad:
+    base-url: ${TEST_AFAD_BASE_URL:http://localhost:9999}
+
+  telegram:
+    bot-token: ${TEST_TELEGRAM_BOT_TOKEN:test-token}
+    chat-id: ${TEST_TELEGRAM_CHAT_ID:test-chat-id}
+
+  earthquake:
+    filter:
+      latitude: ${TEST_EARTHQUAKE_FILTER_LATITUDE:0}
+      longitude: ${TEST_EARTHQUAKE_FILTER_LONGITUDE:0}
+      min-magnitude: ${TEST_EARTHQUAKE_FILTER_MIN_MAGNITUDE:0}
+      max-distance-km: ${TEST_EARTHQUAKE_FILTER_MAX_DISTANCE_KM:1}
+
+  http:
+    connection-timeout: ${TEST_HTTP_CONNECTION_TIMEOUT:1s}
+    read-timeout: ${TEST_HTTP_READ_TIMEOUT:1s}
