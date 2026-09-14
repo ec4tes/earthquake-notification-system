@@ -1,0 +1,31 @@
+spring:
+  application:
+    name: earthquake-notification-system
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+app:
+  afad:
+    base-url: ${AFAD_BASE_URL:}
+
+  telegram:
+    bot-token: ${TELEGRAM_BOT_TOKEN:}
+    chat-id: ${TELEGRAM_CHAT_ID:}
+
+  earthquake:
+    filter:
+      latitude: ${EARTHQUAKE_FILTER_LATITUDE}
+      longitude: ${EARTHQUAKE_FILTER_LONGITUDE}
+      min-magnitude: ${EARTHQUAKE_FILTER_MIN_MAGNITUDE}
+      max-distance-km: ${EARTHQUAKE_FILTER_MAX_DISTANCE_KM}
+
+  http:
+    connection-timeout: ${HTTP_CONNECTION_TIMEOUT}
+    read-timeout: ${HTTP_READ_TIMEOUT}
