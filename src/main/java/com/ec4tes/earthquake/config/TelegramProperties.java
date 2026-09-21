@@ -6,13 +6,4 @@ import org.springframework.validation.annotation.Validated;
 
 @Validated
 @ConfigurationProperties(prefix = "app.telegram")
-public record TelegramProperties(
-
-        @NotBlank
-        String botToken,
-
-        @NotBlank
-        String chatId
-
-) {
-}
+public record TelegramProperties(@NotBlank String botToken, @NotBlank String chatId) {}
