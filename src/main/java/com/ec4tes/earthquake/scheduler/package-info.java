@@ -1,8 +1,7 @@
 /**
- * Belirli zaman aralıklarında çalışacak görevleri tetikleyen scheduler
- * bileşenlerini içerir.
+ * Belirli zaman aralıklarında çalışacak görevleri tetikleyen scheduler bileşenlerini içerir.
  *
- * <p>Scheduler bileşenleri iş kurallarını doğrudan yürütmemeli, ilgili
- * servis metodunu çağırarak süreci başlatmalıdır.</p>
+ * <p>Scheduler bileşenleri iş kurallarını doğrudan yürütmemeli, ilgili servis metodunu çağırarak
+ * süreci başlatmalıdır.
  */
 package com.ec4tes.earthquake.scheduler;

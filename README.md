@@ -169,3 +169,12 @@ Bir yardımcı bileşenin `common.util` paketine eklenebilmesi için:
 gerekir.
 
 Yalnızca AFAD, Telegram, deprem veya persistence katmanına ait yardımcı kodlar ilgili özelliğin kendi paketinde tutulmalıdır.
+
+## Commit Message Convention
+
+Bu projede commit mesajları kısa, açıklayıcı ve tutarlı olmalıdır.
+
+Önerilen format:
+
+```text
+<type>: <short description>

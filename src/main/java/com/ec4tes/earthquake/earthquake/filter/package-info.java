@@ -1,8 +1,7 @@
 /**
- * Depremlerin bildirim ve işleme koşullarını karşılayıp karşılamadığını
- * belirleyen filtreleme kurallarını içerir.
+ * Depremlerin bildirim ve işleme koşullarını karşılayıp karşılamadığını belirleyen filtreleme
+ * kurallarını içerir.
  *
- * <p>Büyüklük, konum, mesafe ve zaman gibi bağımsız filtreler bu pakette
- * tanımlanabilir.</p>
+ * <p>Büyüklük, konum, mesafe ve zaman gibi bağımsız filtreler bu pakette tanımlanabilir.
  */
 package com.ec4tes.earthquake.earthquake.filter;

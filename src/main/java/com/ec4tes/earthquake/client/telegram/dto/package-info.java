@@ -1,8 +1,8 @@
 /**
- * Telegram Bot API ile gerçekleştirilen veri alışverişinde kullanılan
- * istek ve yanıt DTO'larını içerir.
+ * Telegram Bot API ile gerçekleştirilen veri alışverişinde kullanılan istek ve yanıt DTO'larını
+ * içerir.
  *
- * <p>Bu DTO'lar yalnızca Telegram entegrasyonuna aittir ve uygulamanın
- * domain modeli olarak kullanılmamalıdır.</p>
+ * <p>Bu DTO'lar yalnızca Telegram entegrasyonuna aittir ve uygulamanın domain modeli olarak
+ * kullanılmamalıdır.
  */
 package com.ec4tes.earthquake.client.telegram.dto;
