@@ -1,0 +1,12 @@
+[
+  {
+    "eventID": null,
+    "location": null,
+    "latitude": "invalid-latitude",
+    "longitude": "38.3095",
+    "depth": "-5",
+    "type": null,
+    "magnitude": "not-a-number",
+    "date": "invalid-date"
+  }
+]
