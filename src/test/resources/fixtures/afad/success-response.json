@@ -1,0 +1,19 @@
+[
+  {
+    "rms": "0.42",
+    "eventID": "fixture-1001",
+    "location": "Test Location",
+    "latitude": "38.3552",
+    "longitude": "38.3095",
+    "depth": "7.5",
+    "type": "ML",
+    "magnitude": "4.2",
+    "country": "Türkiye",
+    "province": "Test Province",
+    "district": "Test District",
+    "neighborhood": "Test Neighborhood",
+    "date": "2026-09-22T16:30:00",
+    "isEventUpdate": false,
+    "lastUpdateDate": null
+  }
+]
