@@ -25,6 +25,7 @@ app:
       longitude: ${EARTHQUAKE_FILTER_LONGITUDE}
       min-magnitude: ${EARTHQUAKE_FILTER_MIN_MAGNITUDE}
       max-distance-km: ${EARTHQUAKE_FILTER_MAX_DISTANCE_KM}
+      max-event-age-minutes: ${EARTHQUAKE_FILTER_MAX_EVENT_AGE_MINUTES}
 
   http:
     connection-timeout: ${HTTP_CONNECTION_TIMEOUT}

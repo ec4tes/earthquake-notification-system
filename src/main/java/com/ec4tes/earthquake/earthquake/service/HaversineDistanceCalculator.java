@@ -1,5 +1,8 @@
 package com.ec4tes.earthquake.earthquake.service;
 
+import org.springframework.stereotype.Component;
+
+@Component
 public class HaversineDistanceCalculator {
 
   private static final double EARTH_RADIUS_KM = 6371.0088;
