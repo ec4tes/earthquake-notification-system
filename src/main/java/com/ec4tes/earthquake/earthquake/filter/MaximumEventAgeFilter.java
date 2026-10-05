@@ -23,7 +23,9 @@ public class MaximumEventAgeFilter implements EarthquakeFilter {
   }
 
   @Override
-  public boolean test(Earthquake earthquake) {
+  public boolean test(EarthquakeFilterContext context) {
+    Earthquake earthquake = context.earthquake();
+
     Instant now = Instant.now(clock);
     Duration eventAge = Duration.between(earthquake.occurredAt(), now);
     Duration maximumAge = Duration.ofMinutes(properties.maxEventAgeMinutes());

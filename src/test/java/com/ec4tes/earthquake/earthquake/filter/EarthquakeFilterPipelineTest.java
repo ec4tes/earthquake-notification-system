@@ -11,46 +11,48 @@ import org.junit.jupiter.api.Test;
 
 class EarthquakeFilterPipelineTest {
 
-  private final Earthquake earthquake =
-      new Earthquake(
-          "test-event-1",
-          Instant.parse("2026-10-04T12:00:00Z"),
-          39.0,
-          35.0,
-          10.0,
-          4.0,
-          "ML",
-          "Test Location",
-          EarthquakeSource.AFAD);
+  private final EarthquakeFilterContext context =
+      new EarthquakeFilterContext(
+          new Earthquake(
+              "test-event-1",
+              Instant.parse("2026-10-04T12:00:00Z"),
+              39.0,
+              35.0,
+              10.0,
+              4.0,
+              "ML",
+              "Test Location",
+              EarthquakeSource.AFAD),
+          50.0);
 
   @Test
   void shouldAcceptWhenAllFiltersAccept() {
-    EarthquakeFilter acceptFilter1 = earthquake -> true;
-    EarthquakeFilter acceptFilter2 = earthquake -> true;
-    EarthquakeFilter acceptFilter3 = earthquake -> true;
+    EarthquakeFilter acceptFilter1 = context -> true;
+    EarthquakeFilter acceptFilter2 = context -> true;
+    EarthquakeFilter acceptFilter3 = context -> true;
 
     EarthquakeFilterPipeline pipeline =
         new EarthquakeFilterPipeline(List.of(acceptFilter1, acceptFilter2, acceptFilter3));
 
-    assertTrue(pipeline.test(earthquake));
+    assertTrue(pipeline.test(context));
   }
 
   @Test
   void shouldRejectWhenAnyFilterRejects() {
-    EarthquakeFilter acceptFilter = earthquake -> true;
-    EarthquakeFilter rejectFilter = earthquake -> false;
+    EarthquakeFilter acceptFilter = context -> true;
+    EarthquakeFilter rejectFilter = context -> false;
 
     EarthquakeFilterPipeline pipeline =
         new EarthquakeFilterPipeline(List.of(acceptFilter, rejectFilter));
 
-    assertFalse(pipeline.test(earthquake));
+    assertFalse(pipeline.test(context));
   }
 
   @Test
   void shouldProduceSameResultRegardlessOfFilterOrder() {
-    EarthquakeFilter acceptFilter1 = earthquake -> true;
-    EarthquakeFilter rejectFilter = earthquake -> false;
-    EarthquakeFilter acceptFilter2 = earthquake -> true;
+    EarthquakeFilter acceptFilter1 = context -> true;
+    EarthquakeFilter rejectFilter = context -> false;
+    EarthquakeFilter acceptFilter2 = context -> true;
 
     EarthquakeFilterPipeline firstOrder =
         new EarthquakeFilterPipeline(List.of(acceptFilter1, rejectFilter, acceptFilter2));
@@ -61,12 +63,8 @@ class EarthquakeFilterPipelineTest {
     EarthquakeFilterPipeline thirdOrder =
         new EarthquakeFilterPipeline(List.of(acceptFilter2, acceptFilter1, rejectFilter));
 
-    boolean firstResult = firstOrder.test(earthquake);
-    boolean secondResult = secondOrder.test(earthquake);
-    boolean thirdResult = thirdOrder.test(earthquake);
-
-    assertFalse(firstResult);
-    assertFalse(secondResult);
-    assertFalse(thirdResult);
+    assertFalse(firstOrder.test(context));
+    assertFalse(secondOrder.test(context));
+    assertFalse(thirdOrder.test(context));
   }
 }
