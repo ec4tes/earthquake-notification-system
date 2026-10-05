@@ -24,42 +24,45 @@ class MaximumEventAgeFilterTest {
 
   @Test
   void shouldAcceptEarthquakeWhenEventIsYoungerThanMaximumAge() {
-    Earthquake earthquake = earthquakeOccurredAt(NOW.minusSeconds(29 * 60));
+    EarthquakeFilterContext context = contextOccurredAt(NOW.minusSeconds(29 * 60));
 
-    assertTrue(filter.test(earthquake));
+    assertTrue(filter.test(context));
   }
 
   @Test
   void shouldAcceptEarthquakeWhenEventAgeEqualsMaximumAge() {
-    Earthquake earthquake = earthquakeOccurredAt(NOW.minusSeconds(30 * 60));
+    EarthquakeFilterContext context = contextOccurredAt(NOW.minusSeconds(30 * 60));
 
-    assertTrue(filter.test(earthquake));
+    assertTrue(filter.test(context));
   }
 
   @Test
   void shouldRejectEarthquakeWhenEventIsOlderThanMaximumAge() {
-    Earthquake earthquake = earthquakeOccurredAt(NOW.minusSeconds((30 * 60) + 1));
+    EarthquakeFilterContext context = contextOccurredAt(NOW.minusSeconds((30 * 60) + 1));
 
-    assertFalse(filter.test(earthquake));
+    assertFalse(filter.test(context));
   }
 
   @Test
   void shouldRejectEarthquakeWhenOccurredAtIsInFuture() {
-    Earthquake earthquake = earthquakeOccurredAt(NOW.plusSeconds(60));
+    EarthquakeFilterContext context = contextOccurredAt(NOW.plusSeconds(60));
 
-    assertFalse(filter.test(earthquake));
+    assertFalse(filter.test(context));
   }
 
-  private Earthquake earthquakeOccurredAt(Instant occurredAt) {
-    return new Earthquake(
-        "test-event-1",
-        occurredAt,
-        39.0,
-        35.0,
-        10.0,
-        4.0,
-        "ML",
-        "Test Location",
-        EarthquakeSource.AFAD);
+  private EarthquakeFilterContext contextOccurredAt(Instant occurredAt) {
+    Earthquake earthquake =
+        new Earthquake(
+            "test-event-1",
+            occurredAt,
+            39.0,
+            35.0,
+            10.0,
+            4.0,
+            "ML",
+            "Test Location",
+            EarthquakeSource.AFAD);
+
+    return new EarthquakeFilterContext(earthquake, 50.0);
   }
 }

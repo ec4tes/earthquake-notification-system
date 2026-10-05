@@ -18,41 +18,38 @@ class MinimumMagnitudeFilterTest {
 
   @Test
   void shouldAcceptEarthquakeWhenMagnitudeIsAboveMinimum() {
-    Earthquake earthquake = earthquakeWithMagnitude(4.1);
+    EarthquakeFilterContext context = contextWithMagnitude(4.1);
 
-    boolean result = filter.test(earthquake);
-
-    assertTrue(result);
+    assertTrue(filter.test(context));
   }
 
   @Test
   void shouldAcceptEarthquakeWhenMagnitudeEqualsMinimum() {
-    Earthquake earthquake = earthquakeWithMagnitude(4.0);
+    EarthquakeFilterContext context = contextWithMagnitude(4.0);
 
-    boolean result = filter.test(earthquake);
-
-    assertTrue(result);
+    assertTrue(filter.test(context));
   }
 
   @Test
   void shouldRejectEarthquakeWhenMagnitudeIsBelowMinimum() {
-    Earthquake earthquake = earthquakeWithMagnitude(3.9);
+    EarthquakeFilterContext context = contextWithMagnitude(3.9);
 
-    boolean result = filter.test(earthquake);
-
-    assertFalse(result);
+    assertFalse(filter.test(context));
   }
 
-  private Earthquake earthquakeWithMagnitude(double magnitude) {
-    return new Earthquake(
-        "test-event-1",
-        Instant.parse("2026-10-04T12:00:00Z"),
-        39.0,
-        35.0,
-        10.0,
-        magnitude,
-        "ML",
-        "Test Location",
-        EarthquakeSource.AFAD);
+  private EarthquakeFilterContext contextWithMagnitude(double magnitude) {
+    Earthquake earthquake =
+        new Earthquake(
+            "test-event-1",
+            Instant.parse("2026-10-04T12:00:00Z"),
+            39.0,
+            35.0,
+            10.0,
+            magnitude,
+            "ML",
+            "Test Location",
+            EarthquakeSource.AFAD);
+
+    return new EarthquakeFilterContext(earthquake, 50.0);
   }
 }

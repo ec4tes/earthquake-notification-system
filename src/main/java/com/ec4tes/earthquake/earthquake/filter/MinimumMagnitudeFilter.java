@@ -18,7 +18,9 @@ public class MinimumMagnitudeFilter implements EarthquakeFilter {
   }
 
   @Override
-  public boolean test(Earthquake earthquake) {
+  public boolean test(EarthquakeFilterContext context) {
+    Earthquake earthquake = context.earthquake();
+
     boolean accepted = earthquake.magnitude() >= properties.minMagnitude();
 
     if (!accepted) {
