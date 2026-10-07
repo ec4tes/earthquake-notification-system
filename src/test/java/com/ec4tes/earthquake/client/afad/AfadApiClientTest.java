@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -145,12 +146,11 @@ class AfadApiClientTest {
   @Test
   void shouldConvertConnectionFailureToAfadConnectionException() throws IOException {
 
-    startServer(exchange -> respond(exchange, 200, "[]"));
+    int port;
 
-    int port = server.getAddress().getPort();
-
-    server.stop(0);
-    server = null;
+    try (ServerSocket socket = new ServerSocket(0)) {
+      port = socket.getLocalPort();
+    }
 
     AfadApiClient client = createClient(port, Duration.ofMillis(300), Duration.ofMillis(300));
 

@@ -43,9 +43,7 @@ public class AfadApiClient {
             Mono.error(
                 new AfadParseException(
                     new IllegalStateException("AFAD returned an empty response"))))
-        .timeout(httpProperties.connectionTimeout().plus(httpProperties.readTimeout()))
         .onErrorMap(DecodingException.class, AfadParseException::new)
-        .onErrorMap(TimeoutException.class, AfadTimeoutException::new)
         .onErrorMap(WebClientRequestException.class, this::mapRequestException);
   }
 
