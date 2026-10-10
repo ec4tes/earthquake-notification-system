@@ -25,23 +25,18 @@ public class TelegramApiClient {
 
   private final WebClient webClient;
   private final TelegramProperties telegramProperties;
-  private final TelegramHtmlEscaper telegramHtmlEscaper;
 
   public TelegramApiClient(
-      @Qualifier("telegramWebClient") WebClient webClient,
-      TelegramProperties telegramProperties,
-      TelegramHtmlEscaper telegramHtmlEscaper) {
+      @Qualifier("telegramWebClient") WebClient webClient, TelegramProperties telegramProperties) {
     this.webClient = webClient;
     this.telegramProperties = telegramProperties;
-    this.telegramHtmlEscaper = telegramHtmlEscaper;
   }
 
   public Mono<Void> sendMessage(String text) {
 
-    String escapedText = telegramHtmlEscaper.escape(text);
-
     TelegramSendMessageRequest request =
-        new TelegramSendMessageRequest(telegramProperties.chatId(), escapedText, PARSE_MODE);
+        new TelegramSendMessageRequest(telegramProperties.chatId(), text, PARSE_MODE);
+
     return webClient
         .post()
         .uri(

@@ -53,15 +53,13 @@ class TelegramApiClientTest {
 
     TelegramApiClient client = createClient();
 
-    client.sendMessage("Deprem <Malatya> & çevresi").block(Duration.ofSeconds(5));
+    client.sendMessage("test message").block(Duration.ofSeconds(5));
 
     assertEquals("/bottest-token/sendMessage", requestPath.get());
 
     assertTrue(requestBody.get().contains("\"chat_id\":\"test-chat-id\""));
 
-    assertTrue(requestBody.get().contains("&lt;Malatya&gt;"));
-
-    assertTrue(requestBody.get().contains("&amp;"));
+    assertTrue(requestBody.get().contains("\"text\":\"test message\""));
 
     assertTrue(requestBody.get().contains("\"parse_mode\":\"HTML\""));
   }
@@ -238,7 +236,7 @@ class TelegramApiClientTest {
         new TelegramWebClientConfig()
             .telegramWebClient(WebClient.builder(), httpProperties, baseUrl);
 
-    return new TelegramApiClient(webClient, telegramProperties, new TelegramHtmlEscaper());
+    return new TelegramApiClient(webClient, telegramProperties);
   }
 
   private void respond(HttpExchange exchange, int status, String body) throws IOException {
