@@ -1,0 +1,282 @@
+package com.ec4tes.earthquake.persistence.firestore;
+
+import com.ec4tes.earthquake.notification.repository.NotificationRecord;
+import com.ec4tes.earthquake.notification.repository.NotificationRepository;
+import com.ec4tes.earthquake.notification.repository.NotificationStatus;
+import com.ec4tes.earthquake.persistence.exception.FirestorePersistenceException;
+import com.ec4tes.earthquake.persistence.firestore.config.FirestoreProperties;
+import com.google.api.core.ApiFuture;
+import com.google.api.gax.rpc.ApiException;
+import com.google.cloud.Timestamp;
+import com.google.cloud.firestore.DocumentReference;
+import com.google.cloud.firestore.DocumentSnapshot;
+import com.google.cloud.firestore.Firestore;
+import com.google.cloud.firestore.WriteResult;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Repository;
+
+@Repository
+@ConditionalOnProperty(prefix = "app.firestore", name = "enabled", havingValue = "true")
+public class FirestoreNotificationRepository implements NotificationRepository {
+
+  private static final String COLLECTION_NAME = "notified_earthquakes";
+
+  private final Firestore firestore;
+  private final FirestoreProperties properties;
+
+  public FirestoreNotificationRepository(Firestore firestore, FirestoreProperties properties) {
+    this.firestore = firestore;
+    this.properties = properties;
+  }
+
+  @Override
+  public Optional<NotificationRecord> findById(String documentId) {
+
+    if (documentId == null || documentId.isBlank()) {
+      throw new IllegalArgumentException("Document ID must not be blank");
+    }
+
+    try {
+      DocumentSnapshot document =
+          firestore
+              .collection(COLLECTION_NAME)
+              .document(documentId)
+              .get()
+              .get(properties.operationTimeout().toMillis(), TimeUnit.MILLISECONDS);
+
+      if (!document.exists()) {
+        return Optional.empty();
+      }
+
+      return Optional.of(mapToNotificationRecord(document));
+
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+
+      throw new FirestorePersistenceException(
+          "Interrupted while reading notification record", exception);
+
+    } catch (TimeoutException exception) {
+      throw new FirestorePersistenceException(
+          "Timed out while reading notification record", exception);
+
+    } catch (ExecutionException exception) {
+      throw new FirestorePersistenceException("Failed to read notification record", exception);
+
+    } catch (RuntimeException exception) {
+      if (exception instanceof FirestorePersistenceException) {
+        throw exception;
+      }
+
+      throw new FirestorePersistenceException(
+          "Invalid notification record or Firestore read failure", exception);
+    }
+  }
+
+  private NotificationRecord mapToNotificationRecord(DocumentSnapshot document) {
+
+    String status = Objects.requireNonNull(document.getString("status"));
+    Double magnitude = Objects.requireNonNull(document.getDouble("magnitude"));
+    Long attemptCount = Objects.requireNonNull(document.getLong("attemptCount"));
+
+    return new NotificationRecord(
+        document.getId(),
+        Objects.requireNonNull(document.getString("source")),
+        document.getString("sourceEventId"),
+        Objects.requireNonNull(document.getTimestamp("eventTime")).toDate().toInstant(),
+        magnitude,
+        NotificationStatus.valueOf(status),
+        Objects.requireNonNull(document.getTimestamp("createdAt")).toDate().toInstant(),
+        document.getTimestamp("notifiedAt") == null
+            ? null
+            : document.getTimestamp("notifiedAt").toDate().toInstant(),
+        Objects.requireNonNull(document.getTimestamp("expiresAt")).toDate().toInstant(),
+        Math.toIntExact(attemptCount),
+        document.getTimestamp("leaseUntil") == null
+            ? null
+            : document.getTimestamp("leaseUntil").toDate().toInstant(),
+        document.getString("claimToken"));
+  }
+
+  @Override
+  public boolean tryClaim(NotificationRecord record) {
+
+    Objects.requireNonNull(record, "Notification record must not be null");
+
+    if (record.documentId() == null || record.documentId().isBlank()) {
+      throw new IllegalArgumentException("Document ID must not be blank");
+    }
+
+    if (record.status() != NotificationStatus.PENDING) {
+      throw new IllegalArgumentException("Initial claim must be PENDING");
+    }
+
+    if (record.source() == null
+        || record.source().isBlank()
+        || record.createdAt() == null
+        || record.eventTime() == null
+        || record.expiresAt() == null
+        || record.leaseUntil() == null
+        || record.claimToken() == null
+        || record.claimToken().isBlank()
+        || record.attemptCount() != 1) {
+      throw new IllegalArgumentException("Invalid notification claim");
+    }
+
+    Map<String, Object> data = new HashMap<>();
+
+    data.put("source", record.source());
+    data.put("sourceEventId", record.sourceEventId());
+    data.put("eventTime", toTimestamp(record.eventTime()));
+    data.put("magnitude", record.magnitude());
+    data.put("status", record.status().name());
+    data.put("createdAt", toTimestamp(record.createdAt()));
+    data.put("notifiedAt", null);
+    data.put("expiresAt", toTimestamp(record.expiresAt()));
+    data.put("attemptCount", record.attemptCount());
+    data.put("leaseUntil", toTimestamp(record.leaseUntil()));
+    data.put("claimToken", record.claimToken());
+
+    try {
+      ApiFuture<WriteResult> future =
+          firestore.collection(COLLECTION_NAME).document(record.documentId()).create(data);
+
+      future.get(properties.operationTimeout().toMillis(), TimeUnit.MILLISECONDS);
+
+      return true;
+
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+
+      throw new FirestorePersistenceException("Interrupted while claiming notification", exception);
+
+    } catch (TimeoutException exception) {
+      throw new FirestorePersistenceException("Timed out while claiming notification", exception);
+
+    } catch (ExecutionException exception) {
+      if (isAlreadyExists(exception.getCause())) {
+        return false;
+      }
+
+      throw new FirestorePersistenceException("Failed to claim notification", exception);
+
+    } catch (RuntimeException exception) {
+      throw new FirestorePersistenceException("Failed to claim notification", exception);
+    }
+  }
+
+  private Timestamp toTimestamp(Instant instant) {
+    return Timestamp.ofTimeSecondsAndNanos(instant.getEpochSecond(), instant.getNano());
+  }
+
+  private boolean isAlreadyExists(Throwable cause) {
+
+    if (cause instanceof ApiException apiException) {
+      return apiException.getStatusCode().getCode()
+          == com.google.api.gax.rpc.StatusCode.Code.ALREADY_EXISTS;
+    }
+
+    if (cause instanceof StatusRuntimeException grpcException) {
+      return grpcException.getStatus().getCode() == Status.Code.ALREADY_EXISTS;
+    }
+
+    return false;
+  }
+
+  private void updateNotificationStatus(
+      String documentId, String claimToken, NotificationStatus targetStatus, Instant notifiedAt) {
+
+    if (documentId == null || documentId.isBlank()) {
+      throw new IllegalArgumentException("Document ID must not be blank");
+    }
+
+    if (claimToken == null || claimToken.isBlank()) {
+      throw new IllegalArgumentException("Claim token must not be blank");
+    }
+
+    DocumentReference reference = firestore.collection(COLLECTION_NAME).document(documentId);
+
+    try {
+      firestore
+          .runTransaction(
+              transaction -> {
+                DocumentSnapshot document = transaction.get(reference).get();
+
+                if (!document.exists()) {
+                  throw new IllegalStateException("Notification record does not exist");
+                }
+
+                String storedClaimToken = document.getString("claimToken");
+
+                if (!claimToken.equals(storedClaimToken)) {
+                  throw new IllegalStateException("Notification claim token mismatch");
+                }
+
+                NotificationStatus currentStatus =
+                    NotificationStatus.valueOf(
+                        Objects.requireNonNull(document.getString("status")));
+
+                if (currentStatus == targetStatus) {
+                  return null;
+                }
+
+                if (currentStatus != NotificationStatus.PENDING) {
+                  throw new IllegalStateException("Invalid notification status transition");
+                }
+
+                Map<String, Object> updates = new HashMap<>();
+                updates.put("status", targetStatus.name());
+                updates.put("leaseUntil", null);
+
+                if (targetStatus == NotificationStatus.SENT) {
+                  updates.put("notifiedAt", toTimestamp(notifiedAt));
+                }
+
+                transaction.update(reference, updates);
+
+                return null;
+              })
+          .get(properties.operationTimeout().toMillis(), TimeUnit.MILLISECONDS);
+
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+
+      throw new FirestorePersistenceException(
+          "Interrupted while updating notification status", exception);
+
+    } catch (TimeoutException exception) {
+      throw new FirestorePersistenceException(
+          "Timed out while updating notification status", exception);
+
+    } catch (ExecutionException exception) {
+      throw new FirestorePersistenceException("Failed to update notification status", exception);
+
+    } catch (RuntimeException exception) {
+      throw new FirestorePersistenceException("Failed to update notification status", exception);
+    }
+  }
+
+  @Override
+  public void markAsSent(String documentId, String claimToken, Instant notifiedAt) {
+
+    Objects.requireNonNull(notifiedAt, "Notification time must not be null");
+
+    updateNotificationStatus(documentId, claimToken, NotificationStatus.SENT, notifiedAt);
+  }
+
+  @Override
+  public void markAsFailed(String documentId, String claimToken) {
+
+    updateNotificationStatus(documentId, claimToken, NotificationStatus.FAILED, null);
+  }
+}

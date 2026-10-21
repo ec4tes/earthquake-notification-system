@@ -1,1 +1,4 @@
 # Local environment-specific configuration.
+app:
+  firestore:
+    enabled: false
