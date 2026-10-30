@@ -1,0 +1,29 @@
+${AnsiColor.BRIGHT_RED}
+          [!] SEISMIC COMMAND CENTER
+${AnsiColor.BRIGHT_CYAN}
+  ███████╗ █████╗ ██████╗ ████████╗██╗  ██╗
+  ██╔════╝██╔══██╗██╔══██╗╚══██╔══╝██║  ██║
+  █████╗  ███████║██████╔╝   ██║   ███████║
+  ██╔══╝  ██╔══██║██╔══██╗   ██║   ██╔══██║
+  ███████╗██║  ██║██║  ██║   ██║   ██║  ██║
+  ╚══════╝╚═╝  ╚═╝╚═╝  ╚═╝   ╚═╝   ╚═╝  ╚═╝
+
+${AnsiColor.BRIGHT_WHITE}
+  E A R T H Q U A K E
+  N O T I F I C A T I O N   S Y S T E M
+
+${AnsiColor.BRIGHT_RED}
+  --------/\--------/\/\------/\---------
+${AnsiColor.BRIGHT_WHITE}
+  Real-time Seismic Monitoring & Alerts
+
+${AnsiColor.BRIGHT_BLACK}
+  +------------------------------------------------+
+  |  DATA SOURCE  : AFAD                           |
+  |  FRAMEWORK    : SPRING BOOT                    |
+  |  PERSISTENCE  : GOOGLE CLOUD FIRESTORE        |
+  |  NOTIFICATION : TELEGRAM                       |
+  +------------------------------------------------+
+
+${AnsiColor.DEFAULT}
+  :: Earthquake Notification System :: ${application.version}

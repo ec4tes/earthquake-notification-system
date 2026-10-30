@@ -15,7 +15,7 @@ public record Earthquake(
     EarthquakeSource source) {
 
   public Earthquake {
-    if (sourceEventId == null || sourceEventId.isBlank()) {
+    if (sourceEventId != null && sourceEventId.isBlank()) {
       throw new IllegalArgumentException("Source event ID must not be blank");
     }
 

@@ -30,3 +30,7 @@ app:
   http:
     connection-timeout: ${HTTP_CONNECTION_TIMEOUT}
     read-timeout: ${HTTP_READ_TIMEOUT}
+  firestore:
+    enabled: false
+    project-id: ${GOOGLE_CLOUD_PROJECT:}
+    operation-timeout: 5s

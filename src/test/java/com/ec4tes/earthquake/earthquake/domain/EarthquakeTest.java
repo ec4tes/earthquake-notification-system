@@ -38,20 +38,21 @@ class EarthquakeTest {
   }
 
   @Test
-  void shouldRejectEarthquakeWhenSourceEventIdIsNull() {
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            new Earthquake(
-                null,
-                Instant.parse("2026-09-22T16:30:00Z"),
-                38.3552,
-                38.3095,
-                7.5,
-                4.2,
-                "ML",
-                "Malatya",
-                EarthquakeSource.AFAD));
+  void shouldAllowEarthquakeWhenSourceEventIdIsNull() {
+
+    Earthquake earthquake =
+        new Earthquake(
+            null,
+            Instant.parse("2026-10-30T12:00:00Z"),
+            38.3552,
+            38.3095,
+            7.5,
+            4.2,
+            "ML",
+            "Malatya",
+            EarthquakeSource.AFAD);
+
+    assertNull(earthquake.sourceEventId());
   }
 
   @Test
