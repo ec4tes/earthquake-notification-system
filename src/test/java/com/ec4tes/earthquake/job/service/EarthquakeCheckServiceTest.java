@@ -3,6 +3,7 @@ package com.ec4tes.earthquake.job.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -16,6 +17,10 @@ import com.ec4tes.earthquake.earthquake.domain.EarthquakeSource;
 import com.ec4tes.earthquake.earthquake.service.EarthquakeProvider;
 import com.ec4tes.earthquake.job.domain.EarthquakeCheckResult;
 import com.ec4tes.earthquake.job.exception.EarthquakeCheckAlreadyRunningException;
+import com.ec4tes.earthquake.job.repository.JobExecutionRecord;
+import com.ec4tes.earthquake.job.repository.JobExecutionRepository;
+import com.ec4tes.earthquake.job.repository.JobExecutionStatus;
+import com.ec4tes.earthquake.job.repository.JobExecutionTrigger;
 import com.ec4tes.earthquake.notification.domain.NotificationCandidate;
 import com.ec4tes.earthquake.notification.domain.NotificationDecisionResult;
 import com.ec4tes.earthquake.notification.formatter.EarthquakeMessageFormatter;
@@ -28,6 +33,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
@@ -40,6 +46,8 @@ class EarthquakeCheckServiceTest {
   @Mock private EarthquakeMessageFormatter messageFormatter;
 
   @Mock private TelegramApiClient telegramApiClient;
+
+  @Mock private JobExecutionRepository jobExecutionRepository;
 
   private EarthquakeCheckService service;
 
@@ -57,7 +65,8 @@ class EarthquakeCheckServiceTest {
             notificationDecisionEngine,
             messageFormatter,
             telegramApiClient,
-            filterProperties);
+            filterProperties,
+            jobExecutionRepository);
   }
 
   @Test
@@ -185,7 +194,7 @@ class EarthquakeCheckServiceTest {
 
     ExecutorService executor = Executors.newSingleThreadExecutor();
 
-    Future<EarthquakeCheckResult> firstCall = executor.submit(service::runCheck);
+    Future<EarthquakeCheckResult> firstCall = executor.submit(() -> service.runCheck());
 
     providerStarted.await();
 
@@ -219,5 +228,72 @@ class EarthquakeCheckServiceTest {
     verify(notificationDecisionEngine, never()).evaluate(any());
 
     verify(telegramApiClient, never()).sendMessage(any());
+  }
+
+  @Test
+  void shouldSaveSuccessfulJobExecution() {
+
+    when(earthquakeProvider.findEarthquakes(any(Instant.class), any(Instant.class)))
+        .thenReturn(List.of());
+
+    when(notificationDecisionEngine.evaluate(List.of()))
+        .thenReturn(new NotificationDecisionResult(List.of(), 0, 0));
+
+    EarthquakeCheckResult result = service.runCheck();
+
+    ArgumentCaptor<JobExecutionRecord> captor = ArgumentCaptor.forClass(JobExecutionRecord.class);
+
+    verify(jobExecutionRepository).save(captor.capture());
+
+    JobExecutionRecord record = captor.getValue();
+
+    assertEquals(result.jobId(), record.jobId());
+    assertEquals(JobExecutionStatus.SUCCESS, record.status());
+    assertEquals(JobExecutionTrigger.MANUAL, record.trigger());
+    assertEquals(0, record.fetchedCount());
+    assertEquals(0, record.notifiedCount());
+    assertEquals(0, record.errorCount());
+    assertEquals(record.finishedAt().plusSeconds(7 * 24 * 60 * 60), record.expiresAt());
+  }
+
+  @Test
+  void shouldSaveFailedJobExecutionWhenAfadFails() {
+
+    AfadConnectionException afadException =
+        new AfadConnectionException(new RuntimeException("connection failed"));
+
+    when(earthquakeProvider.findEarthquakes(any(Instant.class), any(Instant.class)))
+        .thenThrow(afadException);
+
+    assertThrows(AfadConnectionException.class, () -> service.runCheck());
+
+    ArgumentCaptor<JobExecutionRecord> captor = ArgumentCaptor.forClass(JobExecutionRecord.class);
+
+    verify(jobExecutionRepository).save(captor.capture());
+
+    assertEquals(JobExecutionStatus.FAILED, captor.getValue().status());
+
+    assertEquals("EARTHQUAKE_CHECK_FAILED", captor.getValue().errorCode());
+  }
+
+  @Test
+  void shouldNotFailWhenJobExecutionPersistenceFails() {
+
+    when(earthquakeProvider.findEarthquakes(any(Instant.class), any(Instant.class)))
+        .thenReturn(List.of());
+
+    when(notificationDecisionEngine.evaluate(List.of()))
+        .thenReturn(new NotificationDecisionResult(List.of(), 0, 0));
+
+    doThrow(new RuntimeException("Persistence unavailable"))
+        .when(jobExecutionRepository)
+        .save(any(JobExecutionRecord.class));
+
+    EarthquakeCheckResult result = service.runCheck();
+
+    assertEquals(0, result.failedCount());
+    assertEquals(0, result.sentCount());
+
+    verify(jobExecutionRepository).save(any(JobExecutionRecord.class));
   }
 }
