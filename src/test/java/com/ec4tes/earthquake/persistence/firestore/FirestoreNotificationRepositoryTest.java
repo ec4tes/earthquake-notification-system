@@ -3,6 +3,7 @@ package com.ec4tes.earthquake.persistence.firestore;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.ec4tes.earthquake.notification.repository.NotificationDeliveryOutcome;
 import com.ec4tes.earthquake.notification.repository.NotificationRecord;
 import com.ec4tes.earthquake.notification.repository.NotificationStatus;
 import com.ec4tes.earthquake.persistence.exception.FirestorePersistenceException;
@@ -74,15 +75,22 @@ class FirestoreNotificationRepositoryTest {
     Instant expiresAt = Instant.parse("2026-11-11T11:01:00Z");
 
     when(future.get(5000L, TimeUnit.MILLISECONDS)).thenReturn(documentSnapshot);
+
     when(documentSnapshot.exists()).thenReturn(true);
     when(documentSnapshot.getId()).thenReturn(DOCUMENT_ID);
 
     when(documentSnapshot.getString("source")).thenReturn("AFAD");
+
     when(documentSnapshot.getString("sourceEventId")).thenReturn("123456");
+
     when(documentSnapshot.getString("status")).thenReturn("SENT");
+
     when(documentSnapshot.getString("claimToken")).thenReturn("claim-1");
 
+    when(documentSnapshot.getString("deliveryOutcome")).thenReturn("CONFIRMED_SENT");
+
     when(documentSnapshot.getDouble("magnitude")).thenReturn(4.5);
+
     when(documentSnapshot.getLong("attemptCount")).thenReturn(1L);
 
     when(documentSnapshot.getTimestamp("eventTime"))
@@ -115,7 +123,9 @@ class FirestoreNotificationRepositoryTest {
         () -> assertEquals(expiresAt, record.expiresAt()),
         () -> assertEquals(1, record.attemptCount()),
         () -> assertNull(record.leaseUntil()),
-        () -> assertEquals("claim-1", record.claimToken()));
+        () -> assertEquals("claim-1", record.claimToken()),
+        () -> assertEquals(NotificationDeliveryOutcome.CONFIRMED_SENT, record.deliveryOutcome()),
+        () -> assertNull(record.nextRetryAt()));
   }
 
   @Test
