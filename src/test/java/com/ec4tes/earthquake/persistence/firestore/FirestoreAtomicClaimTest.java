@@ -212,4 +212,69 @@ class FirestoreAtomicClaimTest {
 
     assertInstanceOf(TimeoutException.class, exception.getCause());
   }
+
+  @Test
+  void shouldRetryConfirmedFailureWhenReady() throws Exception {
+    mockTransaction();
+    mockExisting("FAILED", 1);
+
+    when(snapshot.getString("deliveryOutcome")).thenReturn("CONFIRMED_NOT_SENT");
+
+    when(snapshot.getTimestamp("nextRetryAt"))
+        .thenReturn(Timestamp.ofTimeSecondsAndNanos(NOW.minusSeconds(30).getEpochSecond(), 0));
+
+    ClaimResult result = repository.claim(validRecord(), policy, NOW);
+
+    assertTrue(result.acquired());
+    assertEquals(ClaimStatus.ACQUIRED, result.status());
+    assertEquals(CLAIM_TOKEN, result.claimToken());
+
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
+
+    verify(transaction).update(eq(reference), captor.capture());
+
+    Map<String, Object> updates = captor.getValue();
+
+    assertEquals("PENDING", updates.get("status"));
+    assertEquals(2L, updates.get("attemptCount"));
+    assertEquals(CLAIM_TOKEN, updates.get("claimToken"));
+    assertEquals("NOT_ATTEMPTED", updates.get("deliveryOutcome"));
+    assertNull(updates.get("nextRetryAt"));
+  }
+
+  @Test
+  void shouldRejectRetryWhenDeliveryOutcomeIsUnknown() throws Exception {
+
+    mockTransaction();
+    mockExisting("FAILED", 1);
+
+    when(snapshot.getString("deliveryOutcome")).thenReturn("UNKNOWN");
+
+    ClaimResult result = repository.claim(validRecord(), policy, NOW);
+
+    assertEquals(ClaimStatus.RETRY_NOT_ALLOWED, result.status());
+    assertFalse(result.acquired());
+
+    verify(transaction, never()).update(eq(reference), anyMap());
+  }
+
+  @Test
+  void shouldRejectRetryBeforeScheduledTime() throws Exception {
+
+    mockTransaction();
+    mockExisting("FAILED", 1);
+
+    when(snapshot.getString("deliveryOutcome")).thenReturn("CONFIRMED_NOT_SENT");
+
+    when(snapshot.getTimestamp("nextRetryAt"))
+        .thenReturn(Timestamp.ofTimeSecondsAndNanos(NOW.plusSeconds(60).getEpochSecond(), 0));
+
+    ClaimResult result = repository.claim(validRecord(), policy, NOW);
+
+    assertEquals(ClaimStatus.RETRY_NOT_ALLOWED, result.status());
+    assertFalse(result.acquired());
+
+    verify(transaction, never()).update(eq(reference), anyMap());
+  }
 }

@@ -17,4 +17,10 @@ public interface NotificationRepository {
   void markAsSent(String documentId, String claimToken, Instant notifiedAt);
 
   void markAsFailed(String documentId, String claimToken);
+
+  void markAsFailed(
+      String documentId,
+      String claimToken,
+      NotificationDeliveryOutcome outcome,
+      Instant nextRetryAt);
 }

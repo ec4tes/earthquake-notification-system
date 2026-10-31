@@ -209,10 +209,34 @@ public class FirestoreNotificationRepository implements NotificationRepository {
                     }
                   }
 
-                  // Reclaiming existing documents remains disabled
-                  // until retry eligibility and delivery outcomes
-                  // are evaluated transactionally.
-                  return ClaimResult.rejected(ClaimStatus.RETRY_NOT_ALLOWED);
+                  if (status != NotificationStatus.FAILED) {
+                    return ClaimResult.rejected(ClaimStatus.RETRY_NOT_ALLOWED);
+                  }
+
+                  String outcomeValue = snapshot.getString("deliveryOutcome");
+
+                  if (!NotificationDeliveryOutcome.CONFIRMED_NOT_SENT.name().equals(outcomeValue)) {
+                    return ClaimResult.rejected(ClaimStatus.RETRY_NOT_ALLOWED);
+                  }
+
+                  Timestamp nextRetryAt = snapshot.getTimestamp("nextRetryAt");
+
+                  if (nextRetryAt == null || nextRetryAt.toDate().toInstant().isAfter(now)) {
+                    return ClaimResult.rejected(ClaimStatus.RETRY_NOT_ALLOWED);
+                  }
+
+                  Map<String, Object> updates = new HashMap<>();
+
+                  updates.put("status", NotificationStatus.PENDING.name());
+                  updates.put("attemptCount", Math.addExact(attempts, 1L));
+                  updates.put("claimToken", record.claimToken());
+                  updates.put("leaseUntil", toTimestamp(now.plus(policy.leaseDuration())));
+                  updates.put("deliveryOutcome", NotificationDeliveryOutcome.NOT_ATTEMPTED.name());
+                  updates.put("nextRetryAt", null);
+
+                  transaction.update(reference, updates);
+
+                  return ClaimResult.acquired(record.claimToken());
                 }
 
                 transaction.create(
@@ -407,5 +431,102 @@ public class FirestoreNotificationRepository implements NotificationRepository {
     }
 
     return false;
+  }
+
+  private void updateNotificationFailure(
+      String documentId,
+      String claimToken,
+      NotificationDeliveryOutcome outcome,
+      Instant nextRetryAt) {
+
+    if (documentId == null || documentId.isBlank()) {
+      throw new IllegalArgumentException("Document ID must not be blank");
+    }
+
+    if (claimToken == null || claimToken.isBlank()) {
+      throw new IllegalArgumentException("Claim token must not be blank");
+    }
+
+    DocumentReference reference = firestore.collection(COLLECTION_NAME).document(documentId);
+
+    try {
+      firestore
+          .runTransaction(
+              transaction -> {
+                DocumentSnapshot document = transaction.get(reference).get();
+
+                if (!document.exists()) {
+                  throw new IllegalStateException("Notification record does not exist");
+                }
+
+                if (!claimToken.equals(document.getString("claimToken"))) {
+                  throw new IllegalStateException("Notification claim token mismatch");
+                }
+
+                NotificationStatus status =
+                    NotificationStatus.valueOf(
+                        Objects.requireNonNull(document.getString("status")));
+
+                if (status != NotificationStatus.PENDING) {
+                  throw new IllegalStateException(
+                      "Only PENDING notifications can be marked as FAILED");
+                }
+
+                Map<String, Object> updates = new HashMap<>();
+
+                updates.put("status", NotificationStatus.FAILED.name());
+
+                updates.put("leaseUntil", null);
+
+                updates.put("deliveryOutcome", outcome.name());
+
+                updates.put("nextRetryAt", nextRetryAt == null ? null : toTimestamp(nextRetryAt));
+
+                transaction.update(reference, updates);
+
+                return null;
+              })
+          .get(properties.operationTimeout().toMillis(), TimeUnit.MILLISECONDS);
+
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+
+      throw new FirestorePersistenceException(
+          "Interrupted while marking notification as failed", exception);
+
+    } catch (TimeoutException exception) {
+      throw new FirestorePersistenceException(
+          "Timed out while marking notification as failed", exception);
+
+    } catch (ExecutionException exception) {
+      throw new FirestorePersistenceException(
+          "Failed to update notification delivery outcome", exception);
+    }
+  }
+
+  @Override
+  public void markAsFailed(
+      String documentId,
+      String claimToken,
+      NotificationDeliveryOutcome outcome,
+      Instant nextRetryAt) {
+
+    Objects.requireNonNull(outcome, "Delivery outcome must not be null");
+
+    if (outcome != NotificationDeliveryOutcome.CONFIRMED_NOT_SENT
+        && outcome != NotificationDeliveryOutcome.UNKNOWN) {
+      throw new IllegalArgumentException("Invalid delivery outcome for failed notification");
+    }
+
+    if (outcome == NotificationDeliveryOutcome.UNKNOWN && nextRetryAt != null) {
+      throw new IllegalArgumentException(
+          "Unknown delivery outcomes cannot be retried automatically");
+    }
+
+    if (outcome == NotificationDeliveryOutcome.CONFIRMED_NOT_SENT && nextRetryAt == null) {
+      throw new IllegalArgumentException("Confirmed failures require a retry time");
+    }
+
+    updateNotificationFailure(documentId, claimToken, outcome, nextRetryAt);
   }
 }

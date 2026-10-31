@@ -1,8 +1,12 @@
 package com.ec4tes.earthquake.job.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -24,6 +28,13 @@ import com.ec4tes.earthquake.job.repository.JobExecutionTrigger;
 import com.ec4tes.earthquake.notification.domain.NotificationCandidate;
 import com.ec4tes.earthquake.notification.domain.NotificationDecisionResult;
 import com.ec4tes.earthquake.notification.formatter.EarthquakeMessageFormatter;
+import com.ec4tes.earthquake.notification.repository.ClaimResult;
+import com.ec4tes.earthquake.notification.repository.ClaimStatus;
+import com.ec4tes.earthquake.notification.repository.NotificationClaimPolicy;
+import com.ec4tes.earthquake.notification.repository.NotificationDeliveryOutcome;
+import com.ec4tes.earthquake.notification.repository.NotificationRecord;
+import com.ec4tes.earthquake.notification.repository.NotificationRepository;
+import com.ec4tes.earthquake.notification.service.EarthquakeDocumentIdGenerator;
 import com.ec4tes.earthquake.notification.service.NotificationDecisionEngine;
 import java.time.Instant;
 import java.util.List;
@@ -35,7 +46,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
+import org.springframework.beans.factory.ObjectProvider;
+import reactor.core.publisher.Mono;
 
 class EarthquakeCheckServiceTest {
 
@@ -49,30 +63,84 @@ class EarthquakeCheckServiceTest {
 
   @Mock private JobExecutionRepository jobExecutionRepository;
 
+  @Mock private NotificationRepository notificationRepository;
+
+  @Mock private ObjectProvider<NotificationRepository> notificationRepositoryProvider;
+
   private EarthquakeCheckService service;
+
+  private EarthquakeFilterProperties filterProperties;
 
   @BeforeEach
   void setUp() {
-
     MockitoAnnotations.openMocks(this);
 
-    EarthquakeFilterProperties filterProperties =
-        new EarthquakeFilterProperties(38.3552, 38.3095, 3.0, 200.0, 10);
+    filterProperties = new EarthquakeFilterProperties(38.3552, 38.3095, 3.0, 200.0, 10);
 
-    service =
-        new EarthquakeCheckService(
-            earthquakeProvider,
-            notificationDecisionEngine,
-            messageFormatter,
-            telegramApiClient,
-            filterProperties,
-            jobExecutionRepository);
+    when(notificationRepositoryProvider.getIfAvailable()).thenReturn(notificationRepository);
+
+    service = createService();
+  }
+
+  private EarthquakeCheckService createService() {
+    return new EarthquakeCheckService(
+        earthquakeProvider,
+        notificationDecisionEngine,
+        messageFormatter,
+        telegramApiClient,
+        filterProperties,
+        jobExecutionRepository,
+        notificationRepositoryProvider,
+        new EarthquakeDocumentIdGenerator());
+  }
+
+  private Earthquake createEarthquake(String eventId) {
+    return new Earthquake(
+        eventId,
+        Instant.parse("2026-10-10T12:00:00Z"),
+        38.3552,
+        38.3095,
+        7.5,
+        4.2,
+        "ML",
+        "Malatya",
+        EarthquakeSource.AFAD);
+  }
+
+  private NotificationCandidate prepareEligibleEarthquake(String eventId) {
+
+    Earthquake earthquake = createEarthquake(eventId);
+
+    NotificationCandidate candidate = new NotificationCandidate(earthquake, 42.0);
+
+    List<Earthquake> earthquakes = List.of(earthquake);
+
+    when(earthquakeProvider.findEarthquakes(any(Instant.class), any(Instant.class)))
+        .thenReturn(earthquakes);
+
+    when(notificationDecisionEngine.evaluate(earthquakes))
+        .thenReturn(new NotificationDecisionResult(List.of(candidate), 1, 0));
+
+    when(messageFormatter.format(candidate)).thenReturn("formatted earthquake message");
+
+    return candidate;
+  }
+
+  private void mockSuccessfulClaim() {
+    when(notificationRepository.claim(
+            any(NotificationRecord.class), any(NotificationClaimPolicy.class), any(Instant.class)))
+        .thenAnswer(
+            invocation -> {
+              NotificationRecord record = invocation.getArgument(0);
+
+              return ClaimResult.acquired(record.claimToken());
+            });
   }
 
   @Test
   void shouldNotSendTelegramMessageWhenThereAreNoEligibleEarthquakes() {
 
-    Earthquake earthquake = org.mockito.Mockito.mock(Earthquake.class);
+    Earthquake earthquake = Mockito.mock(Earthquake.class);
 
     List<Earthquake> earthquakes = List.of(earthquake);
 
@@ -90,38 +158,20 @@ class EarthquakeCheckServiceTest {
     assertEquals(0, result.failedCount());
 
     verify(messageFormatter, never()).format(any());
+
     verify(telegramApiClient, never()).sendMessage(any());
+
+    verify(notificationRepository, never()).claim(any(), any(), any());
   }
 
   @Test
   void shouldSendTelegramMessageForEligibleEarthquake() {
 
-    Earthquake earthquake =
-        new Earthquake(
-            "event-1001",
-            Instant.parse("2026-10-10T12:00:00Z"),
-            38.3552,
-            38.3095,
-            7.5,
-            4.2,
-            "ML",
-            "Malatya",
-            com.ec4tes.earthquake.earthquake.domain.EarthquakeSource.AFAD);
+    NotificationCandidate candidate = prepareEligibleEarthquake("event-1001");
 
-    NotificationCandidate candidate = new NotificationCandidate(earthquake, 42.0);
+    mockSuccessfulClaim();
 
-    List<Earthquake> earthquakes = List.of(earthquake);
-
-    when(earthquakeProvider.findEarthquakes(any(Instant.class), any(Instant.class)))
-        .thenReturn(earthquakes);
-
-    when(notificationDecisionEngine.evaluate(earthquakes))
-        .thenReturn(new NotificationDecisionResult(List.of(candidate), 1, 0));
-
-    when(messageFormatter.format(candidate)).thenReturn("formatted earthquake message");
-
-    when(telegramApiClient.sendMessage("formatted earthquake message"))
-        .thenReturn(reactor.core.publisher.Mono.empty());
+    when(telegramApiClient.sendMessage("formatted earthquake message")).thenReturn(Mono.empty());
 
     EarthquakeCheckResult result = service.runCheck();
 
@@ -130,39 +180,33 @@ class EarthquakeCheckServiceTest {
     assertEquals(1, result.sentCount());
     assertEquals(0, result.failedCount());
 
+    ArgumentCaptor<NotificationRecord> captor = ArgumentCaptor.forClass(NotificationRecord.class);
+
+    verify(notificationRepository)
+        .claim(captor.capture(), any(NotificationClaimPolicy.class), any(Instant.class));
+
+    NotificationRecord record = captor.getValue();
+
+    assertEquals("afad-event-1001", record.documentId());
+    assertNotNull(record.claimToken());
+
     verify(messageFormatter).format(candidate);
+
     verify(telegramApiClient).sendMessage("formatted earthquake message");
+
+    verify(notificationRepository)
+        .markAsSent(eq(record.documentId()), eq(record.claimToken()), any(Instant.class));
   }
 
   @Test
   void shouldIncreaseFailedCountWhenTelegramSendFails() {
 
-    Earthquake earthquake =
-        new Earthquake(
-            "event-1002",
-            Instant.parse("2026-10-10T12:05:00Z"),
-            38.3552,
-            38.3095,
-            7.5,
-            4.2,
-            "ML",
-            "Malatya",
-            EarthquakeSource.AFAD);
+    NotificationCandidate candidate = prepareEligibleEarthquake("event-1002");
 
-    NotificationCandidate candidate = new NotificationCandidate(earthquake, 42.0);
-
-    List<Earthquake> earthquakes = List.of(earthquake);
-
-    when(earthquakeProvider.findEarthquakes(any(Instant.class), any(Instant.class)))
-        .thenReturn(earthquakes);
-
-    when(notificationDecisionEngine.evaluate(earthquakes))
-        .thenReturn(new NotificationDecisionResult(List.of(candidate), 1, 0));
-
-    when(messageFormatter.format(candidate)).thenReturn("formatted earthquake message");
+    mockSuccessfulClaim();
 
     when(telegramApiClient.sendMessage("formatted earthquake message"))
-        .thenReturn(reactor.core.publisher.Mono.error(new TelegramApiException(500)));
+        .thenReturn(Mono.error(new TelegramApiException(500)));
 
     EarthquakeCheckResult result = service.runCheck();
 
@@ -171,8 +215,80 @@ class EarthquakeCheckServiceTest {
     assertEquals(0, result.sentCount());
     assertEquals(1, result.failedCount());
 
+    ArgumentCaptor<NotificationRecord> captor = ArgumentCaptor.forClass(NotificationRecord.class);
+
+    verify(notificationRepository)
+        .claim(captor.capture(), any(NotificationClaimPolicy.class), any(Instant.class));
+
+    NotificationRecord record = captor.getValue();
+
     verify(messageFormatter).format(candidate);
+
     verify(telegramApiClient).sendMessage("formatted earthquake message");
+
+    verify(notificationRepository)
+        .markAsFailed(
+            eq(record.documentId()),
+            eq(record.claimToken()),
+            eq(NotificationDeliveryOutcome.UNKNOWN),
+            isNull());
+
+    verify(notificationRepository, never())
+        .markAsSent(anyString(), anyString(), any(Instant.class));
+  }
+
+  @Test
+  void shouldSkipTelegramWhenClaimIsRejected() {
+
+    prepareEligibleEarthquake("event-1003");
+
+    when(notificationRepository.claim(
+            any(NotificationRecord.class), any(NotificationClaimPolicy.class), any(Instant.class)))
+        .thenReturn(ClaimResult.rejected(ClaimStatus.ALREADY_SENT));
+
+    EarthquakeCheckResult result = service.runCheck();
+
+    assertEquals(1, result.eligibleCount());
+    assertEquals(0, result.sentCount());
+    assertEquals(0, result.failedCount());
+
+    verify(telegramApiClient, never()).sendMessage(any());
+
+    verify(notificationRepository, never())
+        .markAsSent(anyString(), anyString(), any(Instant.class));
+  }
+
+  @Test
+  void shouldNotSendWhenNotificationRepositoryIsUnavailable() {
+
+    prepareEligibleEarthquake("event-1004");
+
+    when(notificationRepositoryProvider.getIfAvailable()).thenReturn(null);
+
+    EarthquakeCheckService serviceWithoutRepository = createService();
+
+    IllegalStateException exception =
+        assertThrows(IllegalStateException.class, serviceWithoutRepository::runCheck);
+
+    assertEquals(
+        "Notification repository is unavailable; " + "Telegram sending is disabled",
+        exception.getMessage());
+
+    verify(telegramApiClient, never()).sendMessage(any());
+  }
+
+  @Test
+  void shouldNotSendWhenClaimFails() {
+
+    prepareEligibleEarthquake("event-1005");
+
+    when(notificationRepository.claim(
+            any(NotificationRecord.class), any(NotificationClaimPolicy.class), any(Instant.class)))
+        .thenThrow(new IllegalStateException("Firestore unavailable"));
+
+    assertThrows(IllegalStateException.class, service::runCheck);
+
+    verify(telegramApiClient, never()).sendMessage(any());
   }
 
   @Test
@@ -194,22 +310,26 @@ class EarthquakeCheckServiceTest {
 
     ExecutorService executor = Executors.newSingleThreadExecutor();
 
-    Future<EarthquakeCheckResult> firstCall = executor.submit(() -> service.runCheck());
+    try {
+      Future<EarthquakeCheckResult> firstCall = executor.submit(() -> service.runCheck());
 
-    providerStarted.await();
+      providerStarted.await();
 
-    assertThrows(EarthquakeCheckAlreadyRunningException.class, service::runCheck);
+      assertThrows(EarthquakeCheckAlreadyRunningException.class, service::runCheck);
 
-    releaseProvider.countDown();
+      releaseProvider.countDown();
 
-    EarthquakeCheckResult firstResult = firstCall.get();
+      EarthquakeCheckResult firstResult = firstCall.get();
 
-    assertEquals(0, firstResult.foundCount());
-    assertEquals(0, firstResult.eligibleCount());
-    assertEquals(0, firstResult.sentCount());
-    assertEquals(0, firstResult.failedCount());
+      assertEquals(0, firstResult.foundCount());
+      assertEquals(0, firstResult.eligibleCount());
+      assertEquals(0, firstResult.sentCount());
+      assertEquals(0, firstResult.failedCount());
 
-    executor.shutdownNow();
+    } finally {
+      releaseProvider.countDown();
+      executor.shutdownNow();
+    }
   }
 
   @Test
@@ -253,6 +373,7 @@ class EarthquakeCheckServiceTest {
     assertEquals(0, record.fetchedCount());
     assertEquals(0, record.notifiedCount());
     assertEquals(0, record.errorCount());
+
     assertEquals(record.finishedAt().plusSeconds(7 * 24 * 60 * 60), record.expiresAt());
   }
 
