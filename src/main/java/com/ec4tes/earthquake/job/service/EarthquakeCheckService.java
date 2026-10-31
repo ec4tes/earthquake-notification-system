@@ -194,6 +194,7 @@ public class EarthquakeCheckService {
 
           continue;
         }
+        notificationRepository.markAsSending(documentId, claimToken);
 
         try {
           telegramApiClient.sendMessage(message).block();

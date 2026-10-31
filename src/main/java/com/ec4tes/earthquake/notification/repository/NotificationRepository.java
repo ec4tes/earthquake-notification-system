@@ -23,4 +23,6 @@ public interface NotificationRepository {
       String claimToken,
       NotificationDeliveryOutcome outcome,
       Instant nextRetryAt);
+
+  void markAsSending(String documentId, String claimToken);
 }
