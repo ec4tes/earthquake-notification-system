@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -45,6 +46,7 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
@@ -196,6 +198,35 @@ class EarthquakeCheckServiceTest {
 
     verify(notificationRepository)
         .markAsSent(eq(record.documentId()), eq(record.claimToken()), any(Instant.class));
+
+    InOrder inOrder = inOrder(notificationRepository, telegramApiClient);
+
+    inOrder.verify(notificationRepository).markAsSending(anyString(), anyString());
+
+    inOrder.verify(telegramApiClient).sendMessage("formatted earthquake message");
+
+    inOrder.verify(notificationRepository).markAsSent(anyString(), anyString(), any(Instant.class));
+  }
+
+  @Test
+  void shouldNotSendTelegramWhenMarkAsSendingFails() {
+
+    prepareEligibleEarthquake("event-2001");
+
+    mockSuccessfulClaim();
+
+    doThrow(new IllegalStateException("Firestore unavailable"))
+        .when(notificationRepository)
+        .markAsSending(anyString(), anyString());
+
+    assertThrows(IllegalStateException.class, () -> service.runCheck());
+
+    verify(notificationRepository).markAsSending(anyString(), anyString());
+
+    verify(telegramApiClient, never()).sendMessage(any());
+
+    verify(notificationRepository, never())
+        .markAsSent(anyString(), anyString(), any(Instant.class));
   }
 
   @Test
