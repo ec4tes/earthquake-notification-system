@@ -207,11 +207,7 @@ public class EarthquakeCheckService {
 
           failedCount++;
 
-          log.warn(
-              "Telegram delivery outcome unknown. jobId={}, documentId={}",
-              jobId,
-              documentId,
-              exception);
+          log.warn("Telegram delivery outcome unknown. jobId={}, documentId={}", jobId, documentId);
 
           continue;
         }
@@ -232,7 +228,8 @@ public class EarthquakeCheckService {
       }
 
       EarthquakeCheckResult result =
-          new EarthquakeCheckResult(jobId, foundCount, eligibleCount, sentCount, failedCount);
+          new EarthquakeCheckResult(
+              jobId, status, foundCount, eligibleCount, sentCount, skippedCount, failedCount);
 
       log.info(
           "Earthquake check completed. jobId={}, found={}, eligible={}, sent={}, skipped={}, failed={}",
@@ -250,7 +247,7 @@ public class EarthquakeCheckService {
       status = JobExecutionStatus.FAILED;
       errorCode = "EARTHQUAKE_CHECK_FAILED";
 
-      log.error("Earthquake check failed. jobId={}", jobId, exception);
+      log.error("Earthquake check failed. jobId={}", jobId, errorCode);
 
       throw exception;
 
@@ -287,7 +284,7 @@ public class EarthquakeCheckService {
       jobExecutionRepository.save(record);
 
     } catch (RuntimeException exception) {
-      log.warn("Failed to save job execution. jobId={}", record.jobId(), exception);
+      log.warn("Failed to save job execution. jobId={}", record.jobId(), "JOB_PERSISTENCE_FAILED");
     }
   }
 }

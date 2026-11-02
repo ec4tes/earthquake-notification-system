@@ -282,6 +282,20 @@ class EarthquakeCheckServiceTest {
     assertEquals(1, result.eligibleCount());
     assertEquals(0, result.sentCount());
     assertEquals(0, result.failedCount());
+    assertEquals(JobExecutionStatus.SUCCESS, result.status());
+    assertEquals(1, result.skippedCount());
+
+    ArgumentCaptor<JobExecutionRecord> captor = ArgumentCaptor.forClass(JobExecutionRecord.class);
+
+    verify(jobExecutionRepository).save(captor.capture());
+
+    JobExecutionRecord record = captor.getValue();
+
+    assertEquals(JobExecutionStatus.SUCCESS, record.status());
+    assertEquals(1, record.candidateCount());
+    assertEquals(0, record.notifiedCount());
+    assertEquals(1, record.skippedCount());
+    assertEquals(0, record.errorCount());
 
     verify(telegramApiClient, never()).sendMessage(any());
 
@@ -447,5 +461,115 @@ class EarthquakeCheckServiceTest {
     assertEquals(0, result.sentCount());
 
     verify(jobExecutionRepository).save(any(JobExecutionRecord.class));
+  }
+
+  @Test
+  void shouldContinueProcessingAndSavePartialResultWhenTelegramFails() {
+
+    Earthquake first = createEarthquake("event-3001");
+    Earthquake second = createEarthquake("event-3002");
+
+    NotificationCandidate firstCandidate = new NotificationCandidate(first, 42.0);
+
+    NotificationCandidate secondCandidate = new NotificationCandidate(second, 42.0);
+
+    List<Earthquake> earthquakes = List.of(first, second);
+
+    when(earthquakeProvider.findEarthquakes(any(Instant.class), any(Instant.class)))
+        .thenReturn(earthquakes);
+
+    when(notificationDecisionEngine.evaluate(earthquakes))
+        .thenReturn(new NotificationDecisionResult(List.of(firstCandidate, secondCandidate), 2, 0));
+
+    when(messageFormatter.format(firstCandidate)).thenReturn("first message");
+
+    when(messageFormatter.format(secondCandidate)).thenReturn("second message");
+
+    mockSuccessfulClaim();
+
+    when(telegramApiClient.sendMessage("first message")).thenReturn(Mono.empty());
+
+    when(telegramApiClient.sendMessage("second message"))
+        .thenReturn(Mono.error(new TelegramApiException(500)));
+
+    EarthquakeCheckResult result = service.runCheck();
+
+    assertEquals(JobExecutionStatus.PARTIAL, result.status());
+    assertEquals(2, result.foundCount());
+    assertEquals(2, result.eligibleCount());
+    assertEquals(1, result.sentCount());
+    assertEquals(0, result.skippedCount());
+    assertEquals(1, result.failedCount());
+
+    verify(notificationRepository)
+        .markAsSent(eq("afad-event-3001"), anyString(), any(Instant.class));
+
+    verify(notificationRepository)
+        .markAsFailed(
+            eq("afad-event-3002"), anyString(), eq(NotificationDeliveryOutcome.UNKNOWN), isNull());
+
+    ArgumentCaptor<JobExecutionRecord> captor = ArgumentCaptor.forClass(JobExecutionRecord.class);
+
+    verify(jobExecutionRepository).save(captor.capture());
+
+    JobExecutionRecord record = captor.getValue();
+
+    assertEquals(result.jobId(), record.jobId());
+    assertEquals(JobExecutionStatus.PARTIAL, record.status());
+    assertEquals(2, record.fetchedCount());
+    assertEquals(2, record.candidateCount());
+    assertEquals(1, record.notifiedCount());
+    assertEquals(0, record.skippedCount());
+    assertEquals(1, record.errorCount());
+    assertEquals("TELEGRAM_SEND_FAILED", record.errorCode());
+  }
+
+  @Test
+  void shouldContinueWithNextEarthquakeAfterTelegramFailure() {
+
+    Earthquake first = createEarthquake("event-4001");
+    Earthquake second = createEarthquake("event-4002");
+
+    NotificationCandidate firstCandidate = new NotificationCandidate(first, 42.0);
+
+    NotificationCandidate secondCandidate = new NotificationCandidate(second, 42.0);
+
+    List<Earthquake> earthquakes = List.of(first, second);
+
+    when(earthquakeProvider.findEarthquakes(any(Instant.class), any(Instant.class)))
+        .thenReturn(earthquakes);
+
+    when(notificationDecisionEngine.evaluate(earthquakes))
+        .thenReturn(new NotificationDecisionResult(List.of(firstCandidate, secondCandidate), 2, 0));
+
+    when(messageFormatter.format(firstCandidate)).thenReturn("first message");
+
+    when(messageFormatter.format(secondCandidate)).thenReturn("second message");
+
+    mockSuccessfulClaim();
+
+    when(telegramApiClient.sendMessage("first message"))
+        .thenReturn(Mono.error(new TelegramApiException(500)));
+
+    when(telegramApiClient.sendMessage("second message")).thenReturn(Mono.empty());
+
+    EarthquakeCheckResult result = service.runCheck();
+
+    assertEquals(JobExecutionStatus.PARTIAL, result.status());
+    assertEquals(1, result.sentCount());
+    assertEquals(1, result.failedCount());
+    assertEquals(0, result.skippedCount());
+
+    InOrder order = inOrder(telegramApiClient);
+
+    order.verify(telegramApiClient).sendMessage("first message");
+    order.verify(telegramApiClient).sendMessage("second message");
+
+    verify(notificationRepository)
+        .markAsFailed(
+            eq("afad-event-4001"), anyString(), eq(NotificationDeliveryOutcome.UNKNOWN), isNull());
+
+    verify(notificationRepository)
+        .markAsSent(eq("afad-event-4002"), anyString(), any(Instant.class));
   }
 }
