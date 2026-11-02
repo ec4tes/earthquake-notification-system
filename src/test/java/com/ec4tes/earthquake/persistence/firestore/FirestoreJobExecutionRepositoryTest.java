@@ -243,4 +243,48 @@ class FirestoreJobExecutionRepositoryTest {
       Thread.interrupted();
     }
   }
+
+  @Test
+  void saveShouldPersistPartialJobExecution() throws Exception {
+
+    mockCreation();
+
+    when(future.get(5000L, TimeUnit.MILLISECONDS)).thenReturn(mock(WriteResult.class));
+
+    JobExecutionRecord record =
+        new JobExecutionRecord(
+            JOB_ID,
+            STARTED_AT,
+            FINISHED_AT,
+            JobExecutionTrigger.MANUAL,
+            JobExecutionStatus.PARTIAL,
+            5,
+            3,
+            1,
+            1,
+            1,
+            "TELEGRAM_SEND_FAILED",
+            FINISHED_AT.plus(Duration.ofDays(7)));
+
+    repository.save(record);
+
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
+
+    verify(reference).create(captor.capture());
+
+    Map<String, Object> data = captor.getValue();
+
+    assertAll(
+        () -> assertEquals("MANUAL", data.get("trigger")),
+        () -> assertEquals("PARTIAL", data.get("status")),
+        () -> assertEquals(5, data.get("fetchedCount")),
+        () -> assertEquals(3, data.get("candidateCount")),
+        () -> assertEquals(1, data.get("notifiedCount")),
+        () -> assertEquals(1, data.get("skippedCount")),
+        () -> assertEquals(1, data.get("errorCount")),
+        () -> assertEquals("TELEGRAM_SEND_FAILED", data.get("errorCode")));
+
+    verify(future).get(5000L, TimeUnit.MILLISECONDS);
+  }
 }
