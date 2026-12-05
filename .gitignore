@@ -42,6 +42,13 @@ Thumbs.db
 *.log
 logs/
 
+# Python operator scripts
+__pycache__/
+*.pyc
+
+# Cloud Shell generated image reference
+image-reference.txt
+
 # Environment files
 .env
 .env.*

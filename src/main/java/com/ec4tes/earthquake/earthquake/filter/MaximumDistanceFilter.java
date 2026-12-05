@@ -22,14 +22,21 @@ public class MaximumDistanceFilter implements EarthquakeFilter {
     Earthquake earthquake = context.earthquake();
     double distanceKm = context.distanceKm();
 
-    boolean accepted = distanceKm <= properties.maxDistanceKm();
+    double maximumDistanceKm = properties.maxDistanceKm();
+    for (EarthquakeFilterProperties.DistanceBand band : properties.distanceBands()) {
+      if (earthquake.magnitude() >= band.minMagnitude()) {
+        maximumDistanceKm = Math.max(maximumDistanceKm, band.maxDistanceKm());
+      }
+    }
+
+    boolean accepted = distanceKm <= maximumDistanceKm;
 
     if (!accepted) {
       log.debug(
           "Earthquake rejected by maximum distance filter. sourceEventId={}, distanceKm={}, maxDistanceKm={}",
           earthquake.sourceEventId(),
           distanceKm,
-          properties.maxDistanceKm());
+          maximumDistanceKm);
     }
 
     return accepted;

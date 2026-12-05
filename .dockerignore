@@ -1,0 +1,19 @@
+# Only build inputs enter the context; local credentials and .env stay outside.
+**
+!pom.xml
+!mvnw
+!.mvn/
+!.mvn/wrapper/
+!.mvn/wrapper/maven-wrapper.properties
+!src/
+!src/**
+# Even under src, never include local credentials or environment files.
+**/.env
+**/.env.*
+**/secrets/**
+**/credentials/**
+**/*.key
+**/*.pem
+**/*.p12
+**/*.jks
+**/*service-account*.json
