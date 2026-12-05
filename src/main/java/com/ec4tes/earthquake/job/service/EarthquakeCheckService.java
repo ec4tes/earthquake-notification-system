@@ -1,6 +1,7 @@
 package com.ec4tes.earthquake.job.service;
 
 import com.ec4tes.earthquake.client.telegram.TelegramApiClient;
+import com.ec4tes.earthquake.common.exception.FailureCategory;
 import com.ec4tes.earthquake.config.EarthquakeFilterProperties;
 import com.ec4tes.earthquake.earthquake.domain.Earthquake;
 import com.ec4tes.earthquake.earthquake.service.EarthquakeProvider;
@@ -10,6 +11,7 @@ import com.ec4tes.earthquake.job.repository.JobExecutionRecord;
 import com.ec4tes.earthquake.job.repository.JobExecutionRepository;
 import com.ec4tes.earthquake.job.repository.JobExecutionStatus;
 import com.ec4tes.earthquake.job.repository.JobExecutionTrigger;
+import com.ec4tes.earthquake.monitoring.JobTelemetry;
 import com.ec4tes.earthquake.notification.domain.NotificationCandidate;
 import com.ec4tes.earthquake.notification.domain.NotificationDecisionResult;
 import com.ec4tes.earthquake.notification.formatter.EarthquakeMessageFormatter;
@@ -21,6 +23,7 @@ import com.ec4tes.earthquake.notification.repository.NotificationRepository;
 import com.ec4tes.earthquake.notification.repository.NotificationStatus;
 import com.ec4tes.earthquake.notification.service.EarthquakeDocumentIdGenerator;
 import com.ec4tes.earthquake.notification.service.NotificationDecisionEngine;
+import com.ec4tes.earthquake.persistence.exception.FirestorePersistenceException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -30,6 +33,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -55,6 +59,12 @@ public class EarthquakeCheckService {
   private final EarthquakeDocumentIdGenerator documentIdGenerator;
 
   private final AtomicBoolean running = new AtomicBoolean(false);
+  private JobTelemetry telemetry;
+
+  @Autowired
+  public void setTelemetry(JobTelemetry telemetry) {
+    this.telemetry = telemetry;
+  }
 
   @Autowired
   public EarthquakeCheckService(
@@ -111,6 +121,9 @@ public class EarthquakeCheckService {
     }
 
     String jobId = UUID.randomUUID().toString();
+    String previousJobId = MDC.get("jobId");
+    MDC.put("jobId", jobId);
+    long startedNanos = System.nanoTime();
     Instant startedAt = Instant.now();
 
     int foundCount = 0;
@@ -127,12 +140,12 @@ public class EarthquakeCheckService {
 
       Instant startTime = endTime.minus(filterProperties.maxEventAgeMinutes(), ChronoUnit.MINUTES);
 
-      log.info(
-          "Earthquake check started. jobId={}, trigger={}, startTime={}, endTime={}",
-          jobId,
-          trigger,
-          startTime,
-          endTime);
+      log.atInfo()
+          .addKeyValue("event", "job_started")
+          .addKeyValue("trigger", trigger.name())
+          .addKeyValue("startTime", startTime.toString())
+          .addKeyValue("endTime", endTime.toString())
+          .log("Earthquake check started");
 
       List<Earthquake> earthquakes = earthquakeProvider.findEarthquakes(startTime, endTime);
 
@@ -186,11 +199,11 @@ public class EarthquakeCheckService {
         if (!claimResult.acquired()) {
           skippedCount++;
 
-          log.info(
-              "Notification skipped. jobId={}, documentId={}, reason={}",
-              jobId,
-              documentId,
-              claimResult.status());
+          log.atInfo()
+              .addKeyValue("event", "notification_skipped")
+              .addKeyValue("documentId", documentId)
+              .addKeyValue("reason", claimResult.status().name())
+              .log("Notification skipped");
 
           continue;
         }
@@ -207,7 +220,11 @@ public class EarthquakeCheckService {
 
           failedCount++;
 
-          log.warn("Telegram delivery outcome unknown. jobId={}, documentId={}", jobId, documentId);
+          log.atWarn()
+              .addKeyValue("event", "delivery_unknown")
+              .addKeyValue("documentId", documentId)
+              .addKeyValue("errorCategory", FailureCategory.classify(exception).name())
+              .log("Telegram delivery requires operator review; no automatic resend");
 
           continue;
         }
@@ -218,7 +235,10 @@ public class EarthquakeCheckService {
 
         sentCount++;
 
-        log.info("Telegram notification sent. jobId={}, documentId={}", jobId, documentId);
+        log.atInfo()
+            .addKeyValue("event", "notification_sent")
+            .addKeyValue("documentId", documentId)
+            .log("Telegram notification sent");
       }
 
       status = failedCount > 0 ? JobExecutionStatus.PARTIAL : JobExecutionStatus.SUCCESS;
@@ -231,23 +251,12 @@ public class EarthquakeCheckService {
           new EarthquakeCheckResult(
               jobId, status, foundCount, eligibleCount, sentCount, skippedCount, failedCount);
 
-      log.info(
-          "Earthquake check completed. jobId={}, found={}, eligible={}, sent={}, skipped={}, failed={}",
-          jobId,
-          foundCount,
-          eligibleCount,
-          sentCount,
-          skippedCount,
-          failedCount);
-
       return result;
 
     } catch (RuntimeException exception) {
 
       status = JobExecutionStatus.FAILED;
-      errorCode = "EARTHQUAKE_CHECK_FAILED";
-
-      log.error("Earthquake check failed. jobId={}", jobId, errorCode);
+      errorCode = FailureCategory.classify(exception).name();
 
       throw exception;
 
@@ -271,20 +280,50 @@ public class EarthquakeCheckService {
               finishedAt.plus(JOB_RETENTION));
 
       try {
-        saveExecutionSafely(executionRecord);
+        try {
+          jobExecutionRepository.save(executionRecord);
+        } catch (RuntimeException persistenceError) {
+          log.atError()
+              .addKeyValue("event", "job_persistence_failed")
+              .addKeyValue("errorCategory", "PERSISTENCE")
+              .log("Job execution could not be saved");
+          // Preserve the original failure; otherwise fail the request instead of reporting success.
+          if (status != JobExecutionStatus.FAILED) {
+            status = JobExecutionStatus.FAILED;
+            errorCode = "PERSISTENCE";
+            throw new FirestorePersistenceException(
+                "Job execution could not be saved", persistenceError);
+          }
+        }
       } finally {
-        running.set(false);
+        try {
+          long elapsedNanos = System.nanoTime() - startedNanos;
+          String outcome =
+              status == JobExecutionStatus.SUCCESS
+                  ? (eligibleCount == 0 ? "NO_CANDIDATES" : "SUCCESS")
+                  : status.name();
+          var event =
+              status == JobExecutionStatus.FAILED
+                  ? log.atError()
+                  : status == JobExecutionStatus.PARTIAL ? log.atWarn() : log.atInfo();
+          event
+              .addKeyValue("event", "job_finished")
+              .addKeyValue("outcome", outcome)
+              .addKeyValue("durationMs", elapsedNanos / 1_000_000)
+              .addKeyValue("found", foundCount)
+              .addKeyValue("eligible", eligibleCount)
+              .addKeyValue("sent", sentCount)
+              .addKeyValue("skipped", skippedCount)
+              .addKeyValue("failed", failedCount)
+              .addKeyValue("errorCode", errorCode)
+              .log("Earthquake check finished");
+          if (telemetry != null) telemetry.record(outcome, elapsedNanos, sentCount, failedCount);
+        } finally {
+          if (previousJobId == null) MDC.remove("jobId");
+          else MDC.put("jobId", previousJobId);
+          running.set(false);
+        }
       }
-    }
-  }
-
-  private void saveExecutionSafely(JobExecutionRecord record) {
-
-    try {
-      jobExecutionRepository.save(record);
-
-    } catch (RuntimeException exception) {
-      log.warn("Failed to save job execution. jobId={}", record.jobId(), "JOB_PERSISTENCE_FAILED");
     }
   }
 }

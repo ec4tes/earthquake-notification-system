@@ -1,17 +1,19 @@
 package com.ec4tes.earthquake.job.web;
 
 import com.ec4tes.earthquake.job.domain.EarthquakeCheckResult;
+import com.ec4tes.earthquake.job.repository.JobExecutionTrigger;
 import com.ec4tes.earthquake.job.service.EarthquakeCheckService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Manuel ve zamanlayıcı tarafından tetiklenen deprem kontrolleri için kullanılan dahili endpoint.
  *
- * <p>Güvenlik kararı: Bu endpoint geliştirme aşamasında kimlik doğrulama olmadan kullanılabilir.
- * Production ortamında public olarak erişime açılmadan önce Issue 24 kapsamında korunacaktır.
+ * <p>Production access is enforced by Cloud Run IAM/OIDC, before this controller. Scheduler headers
+ * label the trigger only; they never grant access.
  */
 @RestController
 @RequestMapping("/internal/jobs")
@@ -24,9 +26,13 @@ public class EarthquakeCheckController {
   }
 
   @PostMapping("/earthquake-check")
-  public ResponseEntity<EarthquakeCheckResult> runEarthquakeCheck() {
+  public ResponseEntity<EarthquakeCheckResult> runEarthquakeCheck(
+      @RequestHeader(name = "X-CloudScheduler", defaultValue = "false") boolean scheduled) {
 
-    EarthquakeCheckResult result = earthquakeCheckService.runCheck();
+    EarthquakeCheckResult result =
+        scheduled
+            ? earthquakeCheckService.runCheck(JobExecutionTrigger.SCHEDULED)
+            : earthquakeCheckService.runCheck();
 
     return ResponseEntity.ok(result);
   }

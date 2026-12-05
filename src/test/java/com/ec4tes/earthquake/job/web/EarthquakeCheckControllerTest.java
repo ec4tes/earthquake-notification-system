@@ -18,6 +18,62 @@ import org.springframework.test.web.servlet.MockMvc;
 @WebMvcTest(EarthquakeCheckController.class)
 class EarthquakeCheckControllerTest {
 
+  @Test
+  void schedulerHeaderLabelsTriggerWithoutBeingAnAuthenticationMechanism() throws Exception {
+    when(earthquakeCheckService.runCheck(
+            com.ec4tes.earthquake.job.repository.JobExecutionTrigger.SCHEDULED))
+        .thenReturn(new EarthquakeCheckResult("scheduled", 0, 0, 0, 0));
+    mockMvc
+        .perform(post("/internal/jobs/earthquake-check").header("X-CloudScheduler", "true"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.jobId").value("scheduled"));
+  }
+
+  @Test
+  void unexpectedErrorsNeverExposeExceptionText() throws Exception {
+    when(earthquakeCheckService.runCheck())
+        .thenThrow(new IllegalStateException("private-secret-data"));
+    mockMvc
+        .perform(post("/internal/jobs/earthquake-check"))
+        .andExpect(status().isInternalServerError())
+        .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+        .andExpect(jsonPath("$.message").value("Request could not be completed"))
+        .andExpect(jsonPath("$.trace").doesNotExist());
+  }
+
+  @Test
+  void storageErrorsAreUnavailable() throws Exception {
+    when(earthquakeCheckService.runCheck())
+        .thenThrow(
+            new com.ec4tes.earthquake.persistence.exception.FirestorePersistenceException(
+                "private", new RuntimeException("secret")));
+    mockMvc
+        .perform(post("/internal/jobs/earthquake-check"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.code").value("PERSISTENCE_ERROR"));
+  }
+
+  @Test
+  void rateLimitDoesNotExposeProviderResponse() throws Exception {
+    when(earthquakeCheckService.runCheck())
+        .thenThrow(new com.ec4tes.earthquake.client.afad.exception.AfadHttpException(429));
+    mockMvc
+        .perform(post("/internal/jobs/earthquake-check"))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.code").value("UPSTREAM_RATE_LIMIT"))
+        .andExpect(
+            org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                .string("Retry-After", "60"));
+  }
+
+  @Test
+  void invalidTriggerIsValidationError() throws Exception {
+    mockMvc
+        .perform(post("/internal/jobs/earthquake-check").header("X-CloudScheduler", "invalid"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+  }
+
   @Autowired private MockMvc mockMvc;
 
   @MockitoBean private EarthquakeCheckService earthquakeCheckService;

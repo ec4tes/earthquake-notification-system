@@ -4,3 +4,33 @@ app:
     enabled: true
     project-id: ${GOOGLE_CLOUD_PROJECT}
     operation-timeout: 5s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+
+server:
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+
+logging:
+  structured:
+    format:
+      console: logstash
+    json:
+      customizer: com.ec4tes.earthquake.monitoring.SecretRedactingJsonCustomizer
+      rename:
+        level: severity
+      exclude: stack_trace
+  level:
+    # Request exception messages may contain Telegram token URLs. App logs use safe codes.
+    reactor.netty.http.client: OFF
+    org.springframework.web.reactive.function.client: OFF

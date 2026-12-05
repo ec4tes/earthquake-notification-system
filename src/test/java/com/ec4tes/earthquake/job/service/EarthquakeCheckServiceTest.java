@@ -73,6 +73,45 @@ class EarthquakeCheckServiceTest {
 
   private EarthquakeFilterProperties filterProperties;
 
+  @Test
+  void jobCorrelationIsAvailableDuringWorkAndRestoredAfterFailure() {
+    org.slf4j.MDC.put("jobId", "outer-context");
+    try {
+      when(earthquakeProvider.findEarthquakes(any(), any()))
+          .thenAnswer(
+              call -> {
+                String job = org.slf4j.MDC.get("jobId");
+                assertNotNull(job);
+                org.junit.jupiter.api.Assertions.assertNotEquals("outer-context", job);
+                java.util.UUID.fromString(job);
+                throw new AfadConnectionException(new RuntimeException("private-secret"));
+              });
+      doThrow(new RuntimeException("storage also failed")).when(jobExecutionRepository).save(any());
+      assertThrows(AfadConnectionException.class, service::runCheck);
+      assertEquals("outer-context", org.slf4j.MDC.get("jobId"));
+      assertThrows(AfadConnectionException.class, service::runCheck);
+    } finally {
+      org.slf4j.MDC.remove("jobId");
+    }
+  }
+
+  @Test
+  void noCandidateJobRecordsMetricsAndClearsCorrelation() {
+    var registry = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+    try {
+      service.setTelemetry(new com.ec4tes.earthquake.monitoring.JobTelemetry(registry));
+      when(earthquakeProvider.findEarthquakes(any(), any())).thenReturn(List.of());
+      when(notificationDecisionEngine.evaluate(List.of()))
+          .thenReturn(new NotificationDecisionResult(List.of(), 0, 0));
+      service.runCheck();
+      assertEquals(
+          1, registry.get("earthquake.jobs").tag("outcome", "NO_CANDIDATES").counter().count());
+      org.junit.jupiter.api.Assertions.assertNull(org.slf4j.MDC.get("jobId"));
+    } finally {
+      registry.close();
+    }
+  }
+
   @BeforeEach
   void setUp() {
     MockitoAnnotations.openMocks(this);
@@ -439,11 +478,11 @@ class EarthquakeCheckServiceTest {
 
     assertEquals(JobExecutionStatus.FAILED, captor.getValue().status());
 
-    assertEquals("EARTHQUAKE_CHECK_FAILED", captor.getValue().errorCode());
+    assertEquals("CLIENT", captor.getValue().errorCode());
   }
 
   @Test
-  void shouldNotFailWhenJobExecutionPersistenceFails() {
+  void shouldFailWhenJobExecutionPersistenceFailsAndAllowNextJob() {
 
     when(earthquakeProvider.findEarthquakes(any(Instant.class), any(Instant.class)))
         .thenReturn(List.of());
@@ -455,12 +494,15 @@ class EarthquakeCheckServiceTest {
         .when(jobExecutionRepository)
         .save(any(JobExecutionRecord.class));
 
-    EarthquakeCheckResult result = service.runCheck();
-
-    assertEquals(0, result.failedCount());
-    assertEquals(0, result.sentCount());
-
-    verify(jobExecutionRepository).save(any(JobExecutionRecord.class));
+    assertThrows(
+        com.ec4tes.earthquake.persistence.exception.FirestorePersistenceException.class,
+        service::runCheck);
+    org.mockito.Mockito.doNothing()
+        .when(jobExecutionRepository)
+        .save(any(JobExecutionRecord.class));
+    assertEquals(JobExecutionStatus.SUCCESS, service.runCheck().status());
+    verify(jobExecutionRepository, org.mockito.Mockito.times(2))
+        .save(any(JobExecutionRecord.class));
   }
 
   @Test

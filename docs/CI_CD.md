@@ -1,0 +1,88 @@
+# CI/CD ve Workload Identity Federation
+
+Workflow: [ci-cd.yml](../.github/workflows/ci-cd.yml). PR ve main push Java 21,
+Maven cache, Spotless, unit/HTTP testleri, gerçek yerel Firestore Emulator,
+uçtan uca orkestrasyon, JaCoCo kapsama eşikleri ve JAR build çalıştırır.
+JUnit XML/HTML ve JaCoCo raporları 7 gün tutulur. Emulator testlerinin atlanması CI'ı
+başarısız yapar. Hiçbir test production Firestore veya gerçek Telegram'a bağlanmaz.
+
+## Güven modeli
+
+- Verify job: yalnızca contents:read; cloud credential yok.
+- Deploy job: verify başarılıysa, yalnızca main, production environment;
+  contents:read + id-token:write.
+- Action'lar resmi repository'lerden doğrulanmış commit SHA'larına sabitlenmiştir.
+- Credential alınmadan önce Docker build yapılır; image'e credential dosyası girmez.
+- WIF şartları numeric repository ID, owner ID, main ref, production subject ve
+  bu workflow yoluyla sınırlıdır. Fork/PR token'ı deployment hesabına dönüşemez.
+- Uzun ömürlü JSON service account key oluşturulmaz.
+- PR koşuları iptal edilebilir; production deployment'ları seri çalışır ve yarıda
+  otomatik iptal edilmez. GitHub concurrency tüm ara push'ların sırayla dağıtılacağını
+  garanti etmez; en yeni bekleyen koşu önceki bekleyen koşunun yerini alabilir.
+
+## Tek seferlik GCP kurulumu
+
+Cloud Shell'de bu branch'in dosyalarıyla:
+
+```bash
+bash scripts/setup-github-wif.sh
+```
+
+Script mevcut pool/provider'ı listeler; yoksa oluşturur. Aynı isimli provider varsa
+yalnızca bu repository/main/production şartlarıyla günceller. Runtime veya Scheduler
+izinlerini genişletmez. Deployer'ın aday revision health kontrolü için sadece ilgili
+Cloud Run servisinde Invoker izni eklenir. Mevcut repository Writer, runtime SA User
+ve servis Developer izinleri korunur. WIF yayılımı birkaç dakika sürebilir.
+
+GitHub environment adı `production`; deployment branch policy yalnızca `main`.
+Environment variable'ları (secret değildir):
+
+| Ad | Değer |
+| --- | --- |
+| GCP_PROJECT_ID | earthquake-notification-516615 |
+| GCP_REGION | europe-west1 |
+| GCP_DEPLOYER_SERVICE_ACCOUNT | earthquake-deployer@earthquake-notification-516615.iam.gserviceaccount.com |
+| GCP_WORKLOAD_IDENTITY_PROVIDER | projects/90915086474/locations/global/workloadIdentityPools/github-production/providers/github |
+
+Telegram token/Chat ID GitHub'a kopyalanmaz; runtime Secret Manager version 2 kullanır.
+
+## Deployment ve başarısızlık
+
+1. Test edilen commit Docker build edilir, commit SHA tag'iyle push edilir ve digest
+   çözümlenir. Mutable latest kullanılmaz.
+2. [deploy_cloud_run.py](../scripts/deploy_cloud_run.py) mevcut servisin IAM'ini ve
+   tek revision'a %100 trafik gittiğini doğrular. Public binding veya IAM check kapalıysa durur.
+3. Aynı runtime/prod/secret sürüm 2, min 0/max 1, 1 CPU/512 MiB, request-based ve
+   timeout 120 s ile **no-traffic** aday revision oluşturur.
+4. Tagged aday health endpoint'ini OIDC ile doğrular. Deprem job'u veya Telegram mesajı
+   tetiklemez. Auth audience canonical service URL'dir, tagged URL değildir.
+5. Sadece health UP sonrası aday revision'a %100 trafik verir. Promotion hatası olursa
+   önceki revision'a döner; sonuç ayrıca okunarak doğrulanır.
+
+Başarısız startup/health halinde eski revision trafik almaya devam eder. Bu davranış
+operatör scriptinin mock testlerinde doğrulanır; gerçek Cloud Run başarısız revision
+deneyi ayrıca kabul kaydı gerektirir. Eski image ve secret sürümleri rollback için
+korunmalıdır. CI'da gerçek başarılı deployment görülmeden #35 tamamlandı sayılmaz.
+
+## Yerel doğrulama
+
+`./mvnw verify` Java testleri/format/kapsamayı çalıştırır; emulator yoksa emulator
+testleri atlanır. Tam CI eşdeğeri Linux, Java 21 ve Python 3 ile:
+
+```bash
+bash scripts/ci-verify.sh
+```
+
+Emulator sadece 127.0.0.1:8080 ve `demo-earthquake-notification` projesini kullanır.
+Resmi emulator JAR'ı sürüm ve SHA-256 ile sabitlenmiştir. Testler benzersiz belge
+isimleri kullanıp kendi kayıtlarını siler; production credential gerekmez.
+
+Kapsama eşikleri sınıf bazındadır: filtreler, Haversine ve karar motorunda en az
+%90 line / %80 branch; orkestrasyonda %85 line / %70 branch. Toplam yüzdeyle kritik
+bir sınıfın eksikleri gizlenmez. Kapsama oranı bütün hata türlerinin kanıtı değildir;
+zorunlu senaryolar ayrı testlerde bulunur.
+
+Kaynak: [Google auth action](https://github.com/google-github-actions/auth),
+[Cloud Run no-traffic](https://docs.cloud.google.com/sdk/gcloud/reference/run/deploy),
+[Firestore Emulator](https://firebase.google.com/docs/emulator-suite/connect_firestore),
+[JaCoCo kuralları](https://www.jacoco.org/jacoco/trunk/doc/check-mojo.html).

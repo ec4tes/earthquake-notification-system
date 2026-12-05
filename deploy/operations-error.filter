@@ -1,0 +1,9 @@
+(resource.type="cloud_run_revision"
+ AND resource.labels.service_name="earthquake-notification"
+ AND (severity>=ERROR OR httpRequest.status>=500
+      OR jsonPayload.outcome="PARTIAL" OR jsonPayload.event="delivery_unknown"
+      OR jsonPayload.event="operations_alarm_test"))
+OR
+(resource.type="cloud_scheduler_job"
+ AND resource.labels.job_id="earthquake-check"
+ AND severity>=ERROR)
