@@ -36,7 +36,7 @@ python3 ~/test_telegram.py \
 Yeni script önceki `malatya-deploy-v2/earthquake-cloud-run` paketinde yoktur. O klasörde script varmış gibi çalıştırma. Güncel branch'i ayrı dizine al:
 
 ```bash
-git clone --branch codex/cloud-run-malatya-production --single-branch \
+git clone --branch feature/cloud-run-malatya-production --single-branch \
   https://github.com/ec4tes/earthquake-notification-system.git \
   ~/earthquake-telegram-test
 

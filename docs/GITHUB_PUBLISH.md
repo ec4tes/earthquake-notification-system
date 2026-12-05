@@ -10,7 +10,7 @@ Bu rehber **bilgisayardaki PowerShell terminali** içindir. Cloud Shell başka b
 - Kontrol anında yerel HEAD `78e5de5`, uzak `main`in bir commit gerisindeydi.
 - Yeni Cloud Run/Malatya değişiklikleri ve belgeler henüz commit edilmemişti.
 
-Yeni branch adı: **`codex/cloud-run-malatya-production`**. Bu ad hem deployment hem kod/test değişikliklerini kapsar. Belgeleri hazırlayan işlem branch açmadı, commit veya push yapmadı.
+Bu çalışma için kullanılan branch: **`feature/cloud-run-malatya-production`**. Bu ad hem deployment hem kod/test değişikliklerini kapsar. Branch oluşturma ve push adımları aşağıda tekrarlanabilir biçimde verilmiştir; mevcut branch'i yeniden oluşturma.
 
 Her komutun başarıyla tamamlandığını görmeden sonraki aşamaya geçme. Özellikle merge çatışması veya test hatası varsa push aşamasına geçilmez.
 
@@ -19,7 +19,7 @@ Her komutun başarıyla tamamlandığını görmeden sonraki aşamaya geçme. Ö
 ```powershell
 Set-Location 'C:\Users\Emir\Desktop\earthquake-notification'
 git status --short
-git switch -c codex/cloud-run-malatya-production
+git switch -c feature/cloud-run-malatya-production
 ```
 
 Bu işlem mevcut çalışma ağacındaki değişiklikleri yeni branch'e taşır; dosyaları silmez. Yeni branch'i oluşturmak için önce `main`e geçmek veya `reset --hard` kullanmak gerekmez.
@@ -92,7 +92,7 @@ Beklenti: çalışma ağacı temiz ve diff yalnızca amaçlanan değişiklikler.
 ## 6. Branch'i push et
 
 ```powershell
-git push -u origin codex/cloud-run-malatya-production
+git push -u origin feature/cloud-run-malatya-production
 ```
 
 Bu komut branch'i GitHub'a gönderir; `main`i değiştirmez. İleride aynı branch'e yeni commit eklenirse yalnızca `git push` yeterlidir.
@@ -102,10 +102,10 @@ Bu komut branch'i GitHub'a gönderir; `main`i değiştirmez. İleride aynı bran
 GitHub CLI kurulu ve oturum açık ise:
 
 ```powershell
-gh pr create --web --base main --head codex/cloud-run-malatya-production --title "Deploy Malatya earthquake monitoring to Cloud Run"
+gh pr create --web --base main --head feature/cloud-run-malatya-production --title "Deploy Malatya earthquake monitoring to Cloud Run"
 ```
 
-Alternatif: GitHub repo sayfasında **Compare & pull request**, base `main`, compare `codex/cloud-run-malatya-production`.
+Alternatif: GitHub repo sayfasında **Compare & pull request**, base `main`, compare `feature/cloud-run-malatya-production`.
 
 PR açıklamasında şu bilgileri kullan:
 
