@@ -2,6 +2,9 @@ spring:
   application:
     name: earthquake-notification-system
 
+server:
+  port: ${PORT:8080}
+
 management:
   endpoints:
     web:
