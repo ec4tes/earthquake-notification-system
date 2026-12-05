@@ -1,5 +1,10 @@
 # Cloud Scheduler (Issue 24–25)
 
+**Yeni sürüm notu — 2026-12-05:** Aşağıdaki kayıt ilk deployment'ın kanıtıdır.
+Dayanıklılık sürümü AFAD retry'ını uygulamaya alır; Scheduler retry=0 geçiş komutu
+[RELIABILITY.md](RELIABILITY.md) içindedir. Yeni controller, Scheduler header'ıyla
+trigger=SCHEDULED yazar. Bu değişikliklerin canlı deployment teyidi ayrıca gerekir.
+
 2026-12-04: Scheduler service account ve hedef Cloud Run servisindeki Invoker
 binding'i kullanıcı çıktısıyla doğrulandı. Job oluşturuldu ve OIDC ile bir çağrı
 başarıyla tamamlandı. Çalışan revision: `earthquake-notification-00002-ppm`.

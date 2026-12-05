@@ -31,6 +31,51 @@ class AfadApiClientTest {
 
   private static final String EVENTS_PATH = "/apiv2/event/filter";
 
+  @Test
+  void retriesTransientErrorsAtMostTwice() throws IOException {
+    var requests = new java.util.concurrent.atomic.AtomicInteger();
+    startServer(
+        exchange -> {
+          int attempt = requests.incrementAndGet();
+          respond(exchange, attempt < 3 ? 503 : 200, attempt < 3 ? "{}" : "[]");
+        });
+    assertTrue(
+        createClient()
+            .fetchEvents(new LinkedMultiValueMap<>())
+            .block(Duration.ofSeconds(5))
+            .isArray());
+    assertEquals(3, requests.get());
+  }
+
+  @Test
+  void stopsAfterRetryBudgetAndPreservesOriginalError() throws IOException {
+    var requests = new java.util.concurrent.atomic.AtomicInteger();
+    startServer(
+        exchange -> {
+          requests.incrementAndGet();
+          respond(exchange, 503, "{}");
+        });
+    assertThrows(
+        AfadHttpException.class,
+        () -> createClient().fetchEvents(new LinkedMultiValueMap<>()).block(Duration.ofSeconds(5)));
+    assertEquals(3, requests.get());
+  }
+
+  @org.junit.jupiter.params.ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(ints = {400, 401, 403, 404, 429})
+  void neverImmediatelyRetriesPermanentErrorsOrRateLimits(int status) throws IOException {
+    var requests = new java.util.concurrent.atomic.AtomicInteger();
+    startServer(
+        exchange -> {
+          requests.incrementAndGet();
+          respond(exchange, status, "{}");
+        });
+    assertThrows(
+        AfadHttpException.class,
+        () -> createClient().fetchEvents(new LinkedMultiValueMap<>()).block());
+    assertEquals(1, requests.get());
+  }
+
   private HttpServer server;
 
   @AfterEach

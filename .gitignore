@@ -57,6 +57,8 @@ image-reference.txt
 # Secrets and credentials
 secrets/
 credentials/
+gha-creds-*.json
+*-debug.log
 *.key
 *.pem
 *.p12

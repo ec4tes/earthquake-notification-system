@@ -47,7 +47,7 @@ Her küçük deprem için mesaj göndermek yerine, seçilen bölge ve eşiklere 
 | Scheduler OIDC ve periyodik çalışma | Üç ardışık HTTP `200` ve uygulama completion logları doğrulandı |
 | Uygun olay bulunmayan kontrol | Başarılı; mesaj gönderilmiyor |
 | Gerçek Telegram teslimi ve canlı idempotency testi | Henüz tamamlanmadı |
-| GitHub Actions CI/CD, bütçe uyarıları, production alarmları | Henüz kurulmadı |
+| CI/CD, bütçe ve alarmlar | Workflow/scriptler ve GitHub production environment hazır; canlı WIF, alarm teslimi ve deployment kabulü bekliyor |
 
 Bu tablo bir kontrol tarihinin kaydıdır; sürekli erişilebilirlik garantisi değildir. Kanıtlar [ilk deployment](docs/FIRST_DEPLOYMENT.md) ve [Scheduler](docs/SCHEDULER.md) belgelerindedir.
 
@@ -125,7 +125,7 @@ flowchart TD
 | Cloud Logging | Merkezi request ve uygulama logları |
 | Python 3 standart kütüphanesi | İsteğe bağlı operatör Telegram testi; Java uygulamasının runtime bağımlılığı değildir |
 
-Sürümler için [pom.xml](pom.xml), [Maven Wrapper](.mvn/wrapper/maven-wrapper.properties) ve [Dockerfile](Dockerfile) esas alınır. GitHub Actions / Workload Identity Federation planlanmıştır; çalışan CI/CD pipeline henüz yoktur.
+Sürümler için [pom.xml](pom.xml), [Maven Wrapper](.mvn/wrapper/maven-wrapper.properties) ve [Dockerfile](Dockerfile) esas alınır. GitHub Actions/WIF akışı ve canlı kurulum gereksinimleri [CI/CD rehberindedir](docs/CI_CD.md).
 
 ## Malatya bildirim kuralları
 
@@ -183,7 +183,7 @@ Job alanları: `startedAt`, `finishedAt`, `trigger`, `status`, `fetchedCount`, `
 
 Bildirimde 30 günlük, job kaydında 7 günlük `expiresAt` hesaplanır. **Bu alan tek başına belge silmez.** Firestore TTL etkinleştirilmiş değildir; ücretli TTL silmeleri ücretsiz hedef açısından ayrıca değerlendirilmelidir.
 
-`saveExecutionSafely` job özeti yazma hatasını yakalayıp loglar. HTTP `200`, özetin kalıcılaştığını tek başına kanıtlamaz; Firestore belgesi de kontrol edilmelidir.
+Job özeti yazılamazsa `PERSISTENCE_ERROR` ile HTTP `503` döner; önceki asıl işleme hatası varsa korunur. Kilit her durumda açılır. Production smoke testte Firestore belgesi ayrıca kontrol edilmelidir.
 
 [Firestore tasarım belgesi](docs/FIRESTORE_DATA_MODEL.md) ilk tasarımı içerir. Güncel davranış için bu bölüm ve [implementasyon](src/main/java/com/ec4tes/earthquake/persistence/firestore) esas alınmalıdır; eski belgedeki her plan uygulanmış değildir.
 
@@ -220,7 +220,7 @@ scripts/                       # Build/push, container ve Telegram araçları
 docs/                          # Tasarım, deployment ve operasyon belgeleri
 Dockerfile                     # Çok aşamalı build
 .dockerignore                  # Build context için izinli dosya listesi
-.github/                       # Issue/PR şablonları; henüz workflow yok
+.github/                       # Issue/PR şablonları ve test/deployment workflow'u
 ```
 
 `scheduler`, `monitoring`, `common` ve bazı eski persistence paketleri yalnızca `package-info.java` içerir. Bu klasörler bağımsız çalışan scheduler/monitoring servisi veya JPA katmanı olduğu anlamına gelmez.
@@ -363,7 +363,7 @@ python -m unittest discover -s scripts/tests -v
 
 Biçim düzeltmek gerekiyorsa `.\mvnw.cmd spotless:apply` çalıştırıp `verify` tekrar edilir. Bash'te Maven karşılığı `./mvnw`'dır.
 
-**4 Aralık 2026 yerel doğrulaması:** Java tarafında 180 test, 178 başarılı, 2 emulator koşuluna bağlı atlandı; hata yok, Spotless başarılı. Python operatör scriptinin 6 çevrimdışı testi geçti. Java raporları `target/surefire-reports/` altındadır.
+**5 Aralık 2026 doğrulaması:** Firestore Emulator dahil genişletilmiş Java test paketi ve kritik sınıf kapsama eşikleri çalıştırıldı. Raporlar `target/surefire-reports/` ve `target/site/jacoco/` altındadır. Python testleri Telegram aracı, deployment trafik koruması ve monitoring planını dış servis çağrısı yapmadan doğrular. Güncel kesin test sayısı ilgili CI raporundan okunur.
 
 Firestore eşzamanlılık testleri yalnızca `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080` olduğunda çalışır; `demo-earthquake-notification` kullanır. Emulator'ü bu adreste ayrı başlattıktan sonra:
 
@@ -373,7 +373,7 @@ $env:FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080'
 Remove-Item Env:FIRESTORE_EMULATOR_HOST
 ```
 
-Emulator portu uygulamanın varsayılan portuyla çakışır; ikisi birlikte çalışacaksa uygulama portunu değiştirin. Atlanan testler geçmiş sayılmaz. CI test raporları ve kritik dal kapsama hedefleri henüz tamamlanmamıştır.
+Emulator portu uygulamanın varsayılan portuyla çakışır; birlikte çalışacaksa uygulama portunu değiştirin. CI emulator testlerinin atlanmadığını kontrol eder. Filtre/Haversine/karar motoru için sınıf başına %90 line / %80 branch, orkestrasyon için %85 line / %70 branch alt sınırı uygulanır. Ayrıntılar [CI/CD rehberindedir](docs/CI_CD.md).
 
 ## Docker ve deployment
 
@@ -453,7 +453,7 @@ Minimum 0 sürekli sıcak instance zorunluluğunu kaldırır. Maksimum 1 maliyet
 | `earthquake-deployer` | `roles/run.developer` | Yalnızca ilgili Cloud Run servisi |
 | `earthquake-scheduler` | `roles/run.invoker` | Yalnızca ilgili Cloud Run servisi |
 
-Scheduler hesabı, Google'ın yönettiği Cloud Scheduler **service agent** hesabından ayrıdır. İlk deployment operatör hesabıyla yapıldı; deployer'ın GitHub WIF bağlantısı henüz yoktur.
+Scheduler hesabı, Google'ın yönettiği Cloud Scheduler **service agent** hesabından ayrıdır. İlk deployment operatör hesabıyla yapıldı; GitHub WIF bağlantısı [kurulum scriptiyle](scripts/setup-github-wif.sh) hazırlanır. Deployer'ın aday health kontrolü için yalnızca hedef serviste Invoker izni gerekir.
 
 Hedef `SERVICE_URL/internal/jobs/earthquake-check`; OIDC audience **yalnızca `SERVICE_URL`** olur. Statik token query parametresinde taşınmaz. Cloud Run IAM bütün servisi korur; uygulama içinde ayrıca JWT doğrulayan Spring Security katmanı yoktur. Başka barındırma ortamında eşdeğer erişim koruması ayrıca kurulmalıdır.
 
@@ -483,7 +483,7 @@ Dosya yükleme, hata açıklamaları ve test kapsamı: [Telegram test rehberi](d
 
 ## İzleme ve operasyon
 
-Scheduler dakikada bir (`* * * * *`), `Europe/Istanbul` saat diliminde çalışır. Attempt deadline 150 saniye; hata başına en fazla 1 retry, ilk bekleme 30 saniyedir. Bu, tam 60 saniye arayla kesin teslim garantisi değildir. İlk bölgesel job kaynak hazırlığı nedeniyle gecikebilir.
+Scheduler dakikada bir (`* * * * *`), `Europe/Istanbul` saat diliminde çalışır; attempt deadline 150 saniyedir. İlk kurulumda 1 retry vardı. Bu sürüm sınırlı AFAD retry kullandığından hedef Scheduler retry sayısı 0'dır; [güncelleme komutu](docs/RELIABILITY.md) uygulanıp doğrulanmalıdır. Tam 60 saniye arayla kesin teslim garantisi yoktur.
 
 Salt okunur durum kontrolü:
 
@@ -498,7 +498,7 @@ gcloud logging read \
   --format='table(timestamp,httpRequest.status,httpRequest.latency)'
 ```
 
-Uygulama loglarında `jobId`, başlangıç, sonuç ve sayaçlar vardır. Tam structured JSON logging / her katmana yayılan correlation ID henüz tamamlanmamıştır. Controller nedeniyle Scheduler job belgesinde de `MANUAL` görülebilir; kaynak request/Scheduler loglarından doğrulanır.
+Production JSON loglarında `jobId`, `event`, `outcome`, `durationMs` ve sayaçlar bulunur. Job iş parçacığında MDC correlation kullanılır; secret değerleri maskelenir. Scheduler header'ı trigger=SCHEDULED etiketi üretir; yetkilendirme Cloud Run IAM tarafından yapılır. [Log/health politikası](docs/RELIABILITY.md) ve [runbook](docs/OPERATIONS.md) ayrı belgelerdedir.
 
 Periyodik çağrıları durdurma / devam ettirme:
 
@@ -513,7 +513,7 @@ gcloud scheduler jobs resume earthquake-check \
 
 Pause, sürmekte olan isteği veya manuel çağrıları iptal etmez; verileri silmez ve tüm maliyetleri kesen anahtar değildir.
 
-Rollback öncesi revision'ın image, environment ve secret sürümleri incelenmelidir. İlk `00001-mvw` eski AFAD adresini içerir; doğrudan trafik dönüşü hatayı geri getirir. Secret rotasyonu da eski revision'ın çalışabilirliğini etkiler. Tam rollback/rotasyon runbook'u ve 24 saat gözlem açık işlerdir.
+Rollback öncesi revision'ın image, environment ve secret sürümleri incelenmelidir. İlk `00001-mvw` eski AFAD adresini içerir; ona dönmeyin. [Rollback/rotasyon runbook'u](docs/OPERATIONS.md) hazırdır; 24 saat gözlem ayrıca yapılmalıdır.
 
 ## 0 TL maliyet hedefi
 
@@ -537,13 +537,13 @@ Güncel koşullar: [Cloud Run](https://cloud.google.com/run/pricing), [Scheduler
 
 - AFAD/Telegram ve ağın erişilebilirliği kontrolümüz dışındadır. Son 10 dakikalık pencere, daha uzun kesintilerin ardından eski olayların otomatik telafisi anlamına gelmez.
 - Gerçek Telegram teslimi ve canlı aday üzerinde tekrar/claim testi henüz tamamlanmadı. Boş sonuçlu job bunları kanıtlamaz.
-- Uygulama retry politikası, hata sınıflandırması, jitter ve global hata kapsamı tamamlanmalıdır; Scheduler retry'siyle birlikte ele alınmalıdır.
+- AFAD en fazla üç toplam denemeyle retry yapar; kalıcı hatalar ve 429 hızlı tekrar edilmez. Scheduler retry=0 geçişi canlı ortamda doğrulanmalıdır.
 - Belirsiz Telegram sonucunda otomatik tekrar yapılmaması bazı olaylarda operatör incelemesi gerektirir.
-- `PARTIAL` HTTP 200 döner; Scheduler başarılı sayabilir. Job özeti yazma hatası da response'u otomatik başarısız yapmaz.
-- Structured logging, güvenli hata teşhisi, metrikler, dış servis health yaklaşımı ve alarm kanalları tamamlanmalıdır.
-- Emulator testlerinin çalıştırılması, kritik dal kapsama hedefi, CI raporları ve uçtan uca production doğrulaması açık işlerdir.
-- GitHub Actions, `production` environment ve WIF henüz kurulmadı. Push şu an otomatik deployment başlatmaz.
-- Bütçe uyarısı, depolama temizliği, rollback/rotasyon rehberi ve 24 saat maliyet/çift bildirim gözlemi bekliyor.
+- `PARTIAL` HTTP 200 döner; alarm PARTIAL/UNKNOWN loglarını da izler. Job özeti yazılamazsa 503 döner.
+- JSON loglar, yerel metrikler ve sınırlı health hazırdır; canlı alarm/e-posta teslimi doğrulanmalıdır.
+- Gerçek Firestore Emulator ile tek gönderim ve belirsiz teslimin tekrar edilmemesi test edilir; canlı production kabulü ayrı adımdır.
+- Workflow main'e merge edilip WIF kurulunca başarılı main koşusu deployment başlatır. Environment yalnızca main'e açıktır.
+- Bütçe/alarm kurulumu, gerçek maliyet/storage incelemesi ve 24 saat çift bildirim gözlemi bekliyor.
 
 İş takibi: [deployment #26](https://github.com/ec4tes/earthquake-notification-system/issues/26), [OIDC #27](https://github.com/ec4tes/earthquake-notification-system/issues/27), [Scheduler #28](https://github.com/ec4tes/earthquake-notification-system/issues/28), [dayanıklılık #29](https://github.com/ec4tes/earthquake-notification-system/issues/29), [izleme #30](https://github.com/ec4tes/earthquake-notification-system/issues/30), [test #31](https://github.com/ec4tes/earthquake-notification-system/issues/31), [CI/CD #35](https://github.com/ec4tes/earthquake-notification-system/issues/35), [operasyon #37](https://github.com/ec4tes/earthquake-notification-system/issues/37).
 
@@ -570,3 +570,6 @@ PR öncesi `clean verify`, staged diff ve secret kontrolü yapılır. `.env`, ge
 | [Scheduler](docs/SCHEDULER.md) | OIDC, sıklık, retry, gerçek çağrılar |
 | [Telegram testi](docs/TELEGRAM_TEST.md) | Tek TEST mesajı ve test kapsamı |
 | [GitHub gönderimi](docs/GITHUB_PUBLISH.md) | Branch, commit, main ile birleştirme, PR |
+| [Dayanıklılık ve loglama](docs/RELIABILITY.md) | Retry, güvenli hatalar, JSON log, metrik ve health |
+| [CI/CD](docs/CI_CD.md) | WIF, workflow, raporlar ve trafik koruması |
+| [Operasyon](docs/OPERATIONS.md) | Bütçe/alarm, rollback, rotasyon ve 24 saat kabul |

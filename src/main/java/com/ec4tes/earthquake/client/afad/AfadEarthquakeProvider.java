@@ -1,6 +1,7 @@
 package com.ec4tes.earthquake.client.afad;
 
 import com.ec4tes.earthquake.client.afad.dto.AfadEarthquakeResponse;
+import com.ec4tes.earthquake.client.afad.exception.AfadParseException;
 import com.ec4tes.earthquake.client.afad.mapper.AfadEarthquakeMapper;
 import com.ec4tes.earthquake.earthquake.domain.Earthquake;
 import com.ec4tes.earthquake.earthquake.service.EarthquakeProvider;
@@ -44,6 +45,10 @@ public class AfadEarthquakeProvider implements EarthquakeProvider {
         .fetchEvents(queryParams)
         .map(
             jsonNode -> {
+              if (!jsonNode.isArray()) {
+                throw new AfadParseException(
+                    new IllegalArgumentException("AFAD must return an array"));
+              }
               List<AfadEarthquakeResponse> responses =
                   objectMapper.convertValue(
                       jsonNode, new TypeReference<List<AfadEarthquakeResponse>>() {});
