@@ -14,7 +14,9 @@ if ! printf '%s\n' "$POOLS" | grep -Fxq "projects/$PROJECT_NUMBER/locations/glob
 fi
 PROVIDERS=$(gcloud iam workload-identity-pools providers list --project="$PROJECT_ID" --location=global --workload-identity-pool="$POOL" --format='value(name)')
 PROVIDER_NAME="projects/$PROJECT_NUMBER/locations/global/workloadIdentityPools/$POOL/providers/$PROVIDER"
-CONDITION="assertion.repository_id == '1317338213' && assertion.repository_owner_id == '115325060' && assertion.ref == 'refs/heads/main' && assertion.sub == 'repo:ec4tes/earthquake-notification-system:environment:production' && assertion.workflow_ref == 'ec4tes/earthquake-notification-system/.github/workflows/ci-cd.yml@refs/heads/main'"
+# Verified through GitHub's repository OIDC API: use_immutable_subject=true.
+# Keep the full subject match, including production; do not relax it to a prefix.
+CONDITION="assertion.repository_id == '1317338213' && assertion.repository_owner_id == '115325060' && assertion.ref == 'refs/heads/main' && assertion.sub == 'repo:ec4tes@115325060/earthquake-notification-system@1317338213:environment:production' && assertion.workflow_ref == 'ec4tes/earthquake-notification-system/.github/workflows/ci-cd.yml@refs/heads/main'"
 ACTION=create-oidc
 if printf '%s\n' "$PROVIDERS" | grep -Fxq "$PROVIDER_NAME"; then ACTION=update-oidc; fi
 gcloud iam workload-identity-pools providers "$ACTION" "$PROVIDER" \
