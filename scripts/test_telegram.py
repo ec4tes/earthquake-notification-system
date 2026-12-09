@@ -78,6 +78,8 @@ def send_once(token, chat_id):
             payload = json.loads(response.read(65536))
     except urllib.error.HTTPError as error:
         # Do not print the exception, URL, response body, or request headers.
+        # Close explicitly so resource-finalizer warnings cannot print error text later.
+        error.close()
         raise SafeTestError(
             f"Telegram HTTP {error.code} döndürdü. Otomatik tekrar yapılmadı."
         ) from None

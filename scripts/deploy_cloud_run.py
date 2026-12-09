@@ -21,6 +21,8 @@ def failure_kind(error):
     if isinstance(error, subprocess.CalledProcessError):
         return f"gcloud_exit_{int(error.returncode)}"
     if isinstance(error, urllib.error.HTTPError):
+        # HTTPError owns a response stream; finalizer warnings can expose its message.
+        error.close()
         return f"http_{int(error.code)}"
     if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):
         return "timeout"
@@ -60,6 +62,7 @@ def anonymous_denied(url):
         with urllib.request.urlopen(url + "/actuator/health", timeout=30):
             raise RuntimeError("Anonymous access unexpectedly allowed")
     except urllib.error.HTTPError as error:
+        error.close()
         if error.code not in (401, 403):
             raise RuntimeError("Anonymous access check inconclusive") from None
 

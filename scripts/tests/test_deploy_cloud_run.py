@@ -139,6 +139,7 @@ class DeploymentTest(unittest.TestCase):
             self.assertEqual(1, MODULE.main())
         self.assertIn("PREVIOUS_TRAFFIC_PRESERVED; stage=check_candidate_health; cause=http_403", output.getvalue())
         self.assertNotIn("secret", output.getvalue())
+        self.assertTrue(error.closed)
 
     def test_preflight_gcloud_error_does_not_print_command_or_stderr(self):
         error = MODULE.subprocess.CalledProcessError(1, ["gcloud", "secret-token"], stderr="Bearer secret-token")
