@@ -46,6 +46,52 @@ Environment variable'ları (secret değildir):
 
 Telegram token/Chat ID GitHub'a kopyalanmaz; runtime Secret Manager version 2 kullanır.
 
+### OIDC subject uyumu — 2026-12-08
+
+Repository OIDC API çıktısında `use_immutable_subject=true` ve subject prefix
+`repo:ec4tes@115325060/earthquake-notification-system@1317338213` doğrulandı.
+Production environment için tam subject bu prefix'e `:environment:production`
+eklenmesidir. Eski, yalnızca isim içeren subject ile yazılmış WIF koşulu bu kimliği
+kabul etmez. [5 Aralık main koşusu](https://github.com/ec4tes/earthquake-notification-system/actions/runs/47564250368)
+test/build sonrası auth adımında `rejected by the attribute condition` ile durdu;
+bu koşu yeni revision dağıtmadı.
+
+Kurulum scripti immutable subject'i bekleyecek şekilde düzeltildi. GCP provider'ın
+mevcut attributeCondition değeri okunup güncellenmeli; repository dosyasını merge
+etmek GCP trust policy'yi kendiliğinden değiştirmez. Owner/repo ID, main, production
+ve workflow şartları korunur. Subject kontrolünü kaldırmayın veya wildcard'a çevirmeyin.
+GCP düzeltmesi doğrulandıktan sonra yalnızca başarısız deployment job'u yeniden
+çalıştırılabilir; başarılı verify job'unun yeniden çalışması gerekmez.
+
+Kaynak: [GitHub immutable subject claims](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims).
+
+### Aday revision sonrası doğrulama — 2026-12-08
+
+Operatör provider'ın immutable subject koşuluyla `ACTIVE` olduğunu doğruladı.
+Main koşusunun yalnızca başarısız job'u yeniden çalıştırıldığında WIF auth ve image
+push geçti. `earthquake-notification-00003-tuq` revision'ı Ready oldu; servis çıktısında
+trafik %100 `earthquake-notification-00002-ppm` üzerinde kaldı. Bu, yeni uygulamanın
+başlayabildiğini ve başarısız rollout sırasında eski revision'ın korunduğunu gösterir;
+uçtan uca deployment veya adayın yetkili health kontrolünün başarılı olduğunu göstermez.
+
+Eski script alt adım hatasını tek genel mesajla kapattığından kesin hata nedeni
+mevcut CI logundan belirlenemedi. Workflow artık health için ID token'ı ayrı bir
+`google-github-actions/auth` adımında `token_format: id_token` ile üretir.
+Audience canlı servisin `status.url` değeridir; `id_token_include_email: true`
+kullanılır. Token yalnızca deployment adımına `HEALTH_ID_TOKEN` environment değeri
+olarak aktarılır; komuta, image'e veya repository'ye yazılmaz. CI'da token eksikse
+script CLI token üretimine dönmez ve trafik taşımaz. Bu değişiklik mevcut WIF
+Workload Identity User ve servis düzeyindeki Invoker izinlerini kullanır; ek rol vermez.
+
+Script her aşamanın adını, başarısızlıkta yalnızca statik hata türünü veya sayısal
+HTTP/CLI kodunu raporlar. Dış hata metni, stderr ve Authorization header yazılmaz.
+`PREVIOUS_TRAFFIC_PRESERVED` ancak servis tekrar okunup önceki trafik doğrulandıysa
+üretilir. `TRAFFIC_UNKNOWN_REQUIRES_OPERATOR_REVIEW` veya
+`TRAFFIC_REQUIRES_OPERATOR_REVIEW` durumunda trafik operatör tarafından kontrol
+edilmelidir; rollback komutunun hatası başarılı geri dönüş gibi sunulmaz.
+
+Kaynak: [Google auth action ID token örneği](https://github.com/google-github-actions/auth/blob/main/docs/EXAMPLES.md#generating-an-id-token-jwt).
+
 ## Deployment ve başarısızlık
 
 1. Test edilen commit Docker build edilir, commit SHA tag'iyle push edilir ve digest

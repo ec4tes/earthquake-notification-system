@@ -71,11 +71,28 @@ jobs:
           workload_identity_provider: ${{ env.WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ env.DEPLOYER_SA }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
-      - name: Push immutable image and promote only a healthy revision
+      - name: Push immutable image and resolve health audience
+        id: image
         run: |
           IMAGE="$REGION-docker.pkg.dev/$PROJECT_ID/earthquake-notification/earthquake-notification"
           gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
           docker tag "earthquake-notification:$GITHUB_SHA" "$IMAGE:$GITHUB_SHA"
           docker push "$IMAGE:$GITHUB_SHA"
           DIGEST=$(gcloud artifacts docker images describe "$IMAGE:$GITHUB_SHA" --project="$PROJECT_ID" --format='value(image_summary.digest)')
-          bash scripts/deploy-cloud-run.sh "$IMAGE@$DIGEST"
+          AUDIENCE=$(gcloud run services describe earthquake-notification --project="$PROJECT_ID" --region="$REGION" --format='value(status.url)')
+          printf 'reference=%s@%s\naudience=%s\n' "$IMAGE" "$DIGEST" "$AUDIENCE" >> "$GITHUB_OUTPUT"
+      - name: Generate candidate health ID token
+        id: health-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ env.WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.DEPLOYER_SA }}
+          token_format: id_token
+          id_token_audience: ${{ steps.image.outputs.audience }}
+          id_token_include_email: true
+          create_credentials_file: false
+      - name: Promote only a healthy revision
+        env:
+          IMAGE_REFERENCE: ${{ steps.image.outputs.reference }}
+          HEALTH_ID_TOKEN: ${{ steps.health-auth.outputs.id_token }}
+        run: bash scripts/deploy-cloud-run.sh "$IMAGE_REFERENCE"

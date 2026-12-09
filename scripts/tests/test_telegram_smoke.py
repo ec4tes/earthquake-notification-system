@@ -86,6 +86,7 @@ class TelegramSmokeTest(unittest.TestCase):
             self.assertIn("401", output)
             self.assertNotIn("PRIVATE", output)
             opener.open.assert_called_once()
+            self.assertTrue(opener.open.side_effect.closed)
 
     def test_redirect_is_rejected(self):
         with self.assertRaises(smoke.SafeTestError):
