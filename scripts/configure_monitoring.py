@@ -43,7 +43,7 @@ def alert(email, channel=None):
     policy = {"displayName": PREFIX + "-errors", "enabled": True, "combiner": "OR",
         "documentation": {"mimeType": "text/markdown", "content":
             "Cloud Run/Scheduler failure or partial delivery. Check jobId and runbook: "
-            "https://github.com/ec4tes/earthquake-notification-system/blob/main/docs/OPERATIONS.md\n"
+            "https://github.com/ec4tes/earthquake-notification-system#izleme-ve-operasyon\n"
             "Do not retry UNKNOWN Telegram deliveries automatically."},
         "conditions": [{"displayName": "Job, request or Scheduler failure", "conditionMatchedLog": {
             "filter": (Path(__file__).parents[1] / "deploy/operations-error.filter").read_text(encoding="utf-8")}}],
